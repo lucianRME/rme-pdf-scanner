@@ -35,7 +35,7 @@ Automatic filing is optional. Copies in Downloads sit outside the app lock. You 
 - **Translate and edit.** Download translation packs through Google Play on supported devices or import compatible local packs in the standalone APK. Export supported content to Word, Excel, CSV or PowerPoint. Fill compatible PDF forms, highlight text and add a handwritten signature.
 - **Prepare a PDF for sharing.** Reorder, rotate, add or remove pages. Merge files, split PDFs or extract selected pages. Create a password-protected copy or use Share-Safe for permanent blackouts, a purpose and date watermark, and a final preview.
 - **Fit an upload limit.** Choose 200 KB, 500 KB, 1 MB, 2 MB or a custom target. RME skips unnecessary recompression. Some targets are too small to keep a document readable.
-- **Manage your library.** Use folders, subfolders, local name suggestions and optional device authentication. Restore deleted documents from the Recycle bin or move your library to a new phone with a portable backup. You can encrypt the backup.
+- **Manage your library.** Use folders, subfolders, local name suggestions and optional device authentication. Restore deleted documents from the Recycle bin or move your library to a new phone with a portable backup. You can encrypt the backup. [Choose the right recovery or backup option](docs/recovery-and-backup.md).
 
 ## Screenshots
 
