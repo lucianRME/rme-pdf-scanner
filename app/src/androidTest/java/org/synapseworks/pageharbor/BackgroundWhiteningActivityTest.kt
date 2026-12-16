@@ -56,7 +56,7 @@ class BackgroundWhiteningActivityTest {
         }
     }
     private fun open() {
-        if(compose.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty())compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText("Background whitening").performScrollTo().assertIsDisplayed().performClick()
     }
     private fun click(tag:String)=compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
@@ -104,7 +104,7 @@ class BackgroundWhiteningActivityTest {
     }
     @Test fun filterChoiceOpensReviewWithoutMutatingTheDocument()=safe {
         val original=model().documentSession;val revision=model().documentRevision
-        compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText(app.getString(R.string.document_edit_filter)).performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("White paper · Colour · Strong").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("whitening-level-3").assertIsSelected()
@@ -113,7 +113,7 @@ class BackgroundWhiteningActivityTest {
     }
     @Test fun selectedPageBatchUsesApprovedVersionedFilterAndSingleBatchUndo()=safe {
         val original=model().documentSession;val revision=model().documentRevision
-        compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText("Edit selected pages").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("batch-range").performScrollTo().performTextReplacement("1,3")
         click("batch-select-range")

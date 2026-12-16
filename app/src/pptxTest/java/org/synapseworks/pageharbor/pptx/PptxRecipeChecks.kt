@@ -40,37 +40,38 @@ internal fun Instrumentation.pptxRecipeChecks() {
     fun main(block:()->Unit)=runOnMainSync(block)
     fun clean(){workflows.queue.data().jobs.forEach{workflows.queue.keepExternalAndCancel(it.id);workflows.queue.remove(it.id)};workflows.queue.data().recipes.forEach{workflows.queue.revoke(it.id);workflows.queue.deleteRecipe(it.id)}}
     fun grant(){
-        ui.click("Choose approved local folder");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
-        ui.until{ui.node{it.text?.toString()==folder}!=null||ui.node{it.contentDescription?.toString()in listOf("Show roots","Show navigation drawer")}!=null}
-        if(ui.node{it.text?.toString()==folder}==null){ui.node{it.contentDescription?.toString()in listOf("Show roots","Show navigation drawer")}!!.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);pptxDownloads(ui)}
-        ui.click(folder);ui.click("Use this folder");ui.click("Allow");ui.until{workflows.draft?.tree!=null}
+        ui.click("Filename and folder");ui.click("Choose local folder");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
+        ui.chooseDownloadsFolder(folder)
+        ui.until{workflows.draft?.tree!=null}
     }
     fun capture():Pair<WorkflowJob,PptxPrepared>{
-        ui.click("Capture current document for review");ui.until{vm.capture!=null&&vm.preview!=null&&!vm.busy};check(vm.deck!!.mode==PptxMode.IMAGE)
+        ui.click("Review document copy");ui.until{vm.capture!=null&&vm.preview!=null&&!vm.busy};check(vm.deck!!.mode==PptxMode.IMAGE)
         main{vm.compare(false)};ui.until{!vm.busy&&vm.previewReady};main{vm.review(true)};ui.click("Generate reviewed PPTX");ui.until{vm.prepared!=null&&!vm.busy};val p=vm.prepared!!;val bytes=p.file.readBytes()
         ui.click("Review frozen PPTX recipe");ui.until{workflows.review!=null&&workflows.preview!=null&&!workflows.busy};check(workflows.review!!.captured.output.readBytes().contentEquals(bytes))
-        ui.click("Enqueue reviewed copy");ui.until{workflows.review==null&&workflows.data.jobs.isNotEmpty()};return workflows.data.jobs.last()to p
+        ui.click("Add to export queue");ui.until{workflows.review==null&&workflows.data.jobs.isNotEmpty()};return workflows.data.jobs.last()to p
     }
     try{
         pptxSmokeStage="recipe-create";main{activity.installDocumentSessionForTest(DocumentSession(listOf(DocumentPage(DocumentPageId(1),DocumentResource(Uri.fromFile(source).toString(),DocumentResourceOwnership.USER_OR_EXTERNAL),DocumentSourceCategory.SCAN,"image/png",DocumentImageMetadata(source.length(),960,540)))));vm.close();workflows.open();clean()}
-        ui.click("Create recipe");ui.click("PPTX · reviewed image or native slides");grant();check(workflows.queue.destination.localTree(workflows.draft!!.tree!!));ui.click("Save recipe paused");ui.click("Use / edit")
+        ui.click("New preset");ui.click("Rendered PDF");ui.click("PPTX · reviewed image or native slides");grant();check(workflows.queue.destination.localTree(workflows.draft!!.tree!!));ui.click("Save preset");ui.click("Open preset")
         val(first,p)=capture();val bytes=workflows.queue.store.pdf(first.id).readBytes();check(first.name.endsWith(".pptx")&&org.json.JSONObject(File(workflows.queue.store.root,"queue.json").readText()).getInt("version")==5)
-        main{check(session.rotatePageClockwise(1));workflows.enable(first.recipeId,true)};ui.click("Run / retry frozen copy");ui.until{workflows.data.jobs.last().status in setOf(WorkflowStatus.SAVED,WorkflowStatus.FAILED,WorkflowStatus.UNCERTAIN)};val saved=workflows.data.jobs.last();check(saved.status==WorkflowStatus.SAVED);check(app.contentResolver.openInputStream(Uri.parse(saved.destination))!!.use{it.readBytes()}.contentEquals(bytes));File(evidence,"recipe-local.pptx").writeBytes(bytes)
+        main{check(session.rotatePageClockwise(1));workflows.enable(first.recipeId,true)};ui.click("Save to folder");ui.until{workflows.data.jobs.last().status in setOf(WorkflowStatus.SAVED,WorkflowStatus.FAILED,WorkflowStatus.UNCERTAIN)};val saved=workflows.data.jobs.last();check(saved.status==WorkflowStatus.SAVED);check(app.contentResolver.openInputStream(Uri.parse(saved.destination))!!.use{it.readBytes()}.contentEquals(bytes));File(evidence,"recipe-local.pptx").writeBytes(bytes)
         val counter=workflows.data.recipes.single().nextCounter;main{workflows.select(workflows.data.recipes.single());workflows.acceptPptx(p,{true},{})};check(!workflows.busy&&workflows.data.jobs.size==1&&workflows.queue.data().recipes.single().nextCounter==counter)
         pptxSmokeStage="recipe-revoke";main{workflows.select(workflows.data.recipes.single())};val(second,_)=capture();main{workflows.enable(second.recipeId,true);workflows.revoke(second.recipeId)};runBlocking{workflows.queue.run(second.id)};check(workflows.queue.data().jobs.last().status==WorkflowStatus.CANCELLED)
         pptxSmokeStage="recipe-manual-save"
         main{workflows.select(workflows.data.recipes.single());workflows.change(workflows.draft!!.copy(tree=null,treeIdentity=null,custom="M34-$nonce"));workflows.saveRecipe();workflows.select(workflows.queue.data().recipes.single())}
         val(manual,_)=capture();val manualBytes=workflows.queue.store.pdf(manual.id).readBytes();check(manual.tree==null);main{workflows.enable(manual.recipeId,true)}
-        ui.click("Choose manual Save (may be cloud)");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true};var backs=0
-        ui.until{val picker=uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true;if(!picker)true else{if(backs++<8){ui.back();android.os.SystemClock.sleep(300)};false}}
+        ui.click("Choose where to save")
+        pptxSmokeStage="recipe-manual-cancel"
+        ui.cancelDocumentSave { workflows.manualToken != null }
+        check(workflows.visible && workflows.manualToken == null)
         check(workflows.queue.data().jobs.last().status==WorkflowStatus.PAUSED)
-        ui.click("Choose manual Save (may be cloud)");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
-        ui.node{it.contentDescription?.toString()in listOf("Show roots","Show navigation drawer")}?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
-        pptxDownloads(ui);ui.click("Save")
+        pptxSmokeStage="recipe-manual-retry"
+        ui.click("Choose where to save")
+        ui.saveToDownloads()
         ui.until{workflows.data.jobs.last().status in setOf(WorkflowStatus.SAVED,WorkflowStatus.FAILED,WorkflowStatus.UNCERTAIN)}
         val manuallySaved=workflows.data.jobs.last();check(manuallySaved.status==WorkflowStatus.SAVED)
         val manualDestination=Uri.parse(manuallySaved.destination);check(app.contentResolver.openInputStream(manualDestination)!!.use{it.readBytes()}.contentEquals(manualBytes));File(evidence,"recipe-manual.pptx").writeBytes(manualBytes);check(android.provider.DocumentsContract.deleteDocument(app.contentResolver,manualDestination))
-        pptxSmokeStage="recipe-recovery";main{workflows.select(workflows.data.recipes.single())};grant();ui.click("Save recipe paused");ui.click("Use / edit");val(pending,_)=capture();val pendingBytes=workflows.queue.store.pdf(pending.id).readBytes();val target=workflows.queue.destination.create(pending.tree!!,pending.name,pending.preset.mime);app.contentResolver.openOutputStream(Uri.parse(target),"w")!!.use{it.write(pendingBytes)}
+        pptxSmokeStage="recipe-recovery";main{workflows.select(workflows.data.recipes.single())};grant();ui.click("Save preset");ui.click("Open preset");val(pending,_)=capture();val pendingBytes=workflows.queue.store.pdf(pending.id).readBytes();val target=workflows.queue.destination.create(pending.tree!!,pending.name,pending.preset.mime);app.contentResolver.openOutputStream(Uri.parse(target),"w")!!.use{it.write(pendingBytes)}
         main{workflows.queue.status(pending.id,WorkflowStatus.WRITING,target);workflows.close();activity.finish()};ui.until{workflows.queue.store.closed}
         val store=WorkflowStore(workflows.queue.store.root);val queue=WorkflowQueue(app,store)
         try{check(store.healthy&&store.data.recipes.all{!it.enabled});check(store.data.jobs.last().status==WorkflowStatus.UNCERTAIN);queue.active=true;runBlocking{queue.reconcile(pending.id)};check(queue.data().jobs.last().status==WorkflowStatus.SAVED);store.pdf(pending.id).writeBytes(pendingBytes);queue.status(pending.id,WorkflowStatus.WRITING,target);File(evidence,"first-pid.txt").writeText(android.os.Process.myPid().toString())}finally{runBlocking{queue.closeOwner()}}

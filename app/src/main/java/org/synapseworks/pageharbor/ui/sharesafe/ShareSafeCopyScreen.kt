@@ -19,6 +19,7 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -71,6 +74,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -84,6 +88,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import org.synapseworks.pageharbor.R
 import org.synapseworks.pageharbor.document.transform
+import org.synapseworks.pageharbor.document.sharesafe.SearchPage
+import org.synapseworks.pageharbor.document.sharesafe.ShareSafeCopyWorkflowViewModel
 import org.synapseworks.pageharbor.document.redaction.RedactionBounds
 import org.synapseworks.pageharbor.document.redaction.RedactionCoordinateMapper
 import org.synapseworks.pageharbor.document.redaction.RedactionRegion
@@ -145,22 +151,27 @@ fun ShareSafeCopyScreen(
     onSave: () -> Unit,
     onShare: () -> Unit,
     onRetry: () -> Unit,
+    searchWorkflow: ShareSafeCopyWorkflowViewModel? = null,
 ) {
+    val search = searchWorkflow?.search
+    val launchSearch: (() -> Unit)? = searchWorkflow?.let { { it.startSearch() } }
     BackHandler(onBack = onBack)
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
                     Text(
-                        stringResource(R.string.share_safe_title),
-                        Modifier.semantics { heading() },
+                        stringResource(if (search == null) R.string.share_safe_title else R.string.search_redact),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        modifier = Modifier.semantics { heading() },
                     )
                 },
                 navigationIcon = {
                     RmeIconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            stringResource(R.string.share_safe_close),
+                            stringResource(if (search == null) R.string.share_safe_close else R.string.redact_back),
                         )
                     }
                 },
@@ -175,8 +186,14 @@ fun ShareSafeCopyScreen(
                 ShareSafeCopyWorkflowState.Hidden,
                 ShareSafeCopyWorkflowState.CardCopyHandoff,
                 -> Unit
-                is ShareSafeCopyWorkflowState.ChooseRecipe -> RecipeContent(state, onRecipe)
-                is ShareSafeCopyWorkflowState.Configure -> ConfigureContent(
+                is ShareSafeCopyWorkflowState.ChooseRecipe -> RecipeContent(state, onRecipe, launchSearch)
+                is ShareSafeCopyWorkflowState.Configure -> if (search != null) {
+                    // Edit and confirmation have different scroll/IME lifecycles and child trees.
+                    androidx.compose.runtime.key(search.reviewing) {
+                        SearchRedactionContent(search, state.targetSize.enabled, onTargetEnabled, onPrepare)
+                    }
+                } else ConfigureContent(
+                    launchSearch = launchSearch,
                     state = state,
                     onPage = onPage,
                     onAddRedaction = onAddRedaction,
@@ -211,6 +228,7 @@ fun ShareSafeCopyScreen(
 private fun RecipeContent(
     state: ShareSafeCopyWorkflowState.ChooseRecipe,
     onRecipe: (ShareSafeRecipe) -> Unit,
+    launchSearch: (() -> Unit)?,
 ) {
     Column(
         Modifier.widthIn(max = PageHarborLayout.homeContentMaxWidth).fillMaxWidth()
@@ -224,6 +242,9 @@ private fun RecipeContent(
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() },
         )
+        if (state.documentAvailable && launchSearch != null) {
+            RecipeCard(R.string.search_redact, R.string.search_redact_description, true, launchSearch)
+        }
         RecipeCard(
             R.string.share_safe_portal,
             R.string.share_safe_portal_description,
@@ -289,6 +310,7 @@ private fun RecipeCard(title: Int, description: Int, enabled: Boolean, onClick: 
 @Composable
 private fun ConfigureContent(
     state: ShareSafeCopyWorkflowState.Configure,
+    launchSearch: (() -> Unit)?,
     onPage: (Int) -> Unit,
     onAddRedaction: () -> Unit,
     onSelectRedaction: (RedactionRegionId) -> Unit,
@@ -336,6 +358,9 @@ private fun ConfigureContent(
                 .padding(PageHarborLayout.compactScreenHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.medium),
         ) {
+            if (state.step == ShareSafeConfigureStep.REDACT && launchSearch != null) {
+                RmeSecondaryButton(launchSearch, Modifier.fillMaxWidth()) { Text(stringResource(R.string.search_redact)) }
+            }
             when (state.step) {
                 ShareSafeConfigureStep.REDACT -> RedactionStep(
                     state,
@@ -405,6 +430,10 @@ private fun RedactionStep(
         modifier = Modifier.semantics { heading() },
     )
     Text(stringResource(R.string.share_safe_redact_description))
+    RmePrimaryButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Icon(Icons.Default.Add, null)
+        Text(stringResource(R.string.share_safe_add_redaction))
+    }
     state.selectedPagePreviewUri?.let { uri ->
         RedactionPagePreview(
             uri = uri,
@@ -424,7 +453,7 @@ private fun RedactionStep(
             onPage(state.selectedPageIndex - 1)
         }) {
             Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
+                Icons.AutoMirrored.Filled.NavigateBefore,
                 stringResource(R.string.share_safe_previous_page),
             )
         }
@@ -433,7 +462,7 @@ private fun RedactionStep(
             onPage(state.selectedPageIndex + 1)
         }) {
             Icon(
-                Icons.AutoMirrored.Filled.ArrowForward,
+                Icons.AutoMirrored.Filled.NavigateNext,
                 stringResource(R.string.share_safe_next_page),
             )
         }
@@ -450,10 +479,6 @@ private fun RedactionStep(
             ) { Text("${index + 1}") }
         }
     }
-    RmePrimaryButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Icon(Icons.Default.Add, null)
-        Text(stringResource(R.string.share_safe_add_redaction))
-    }
     val selected = state.redactions.firstOrNull { it.id == state.selectedRedactionId }
     if (selected != null) {
         RedactionAdjustmentControls(selected.bounds, state.selectedPageRotation, onUpdate)
@@ -468,7 +493,7 @@ private fun RedactionStep(
 }
 
 @Composable
-private fun RedactionAdjustmentControls(
+internal fun RedactionAdjustmentControls(
     bounds: RedactionBounds,
     rotation: DocumentPageRotation,
     onUpdate: (RedactionBounds) -> Unit,
@@ -480,7 +505,9 @@ private fun RedactionAdjustmentControls(
         "→" to (0.025f to 0f),
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        movements.forEach { (label, delta) ->
+        movements.forEachIndexed { index, (label, delta) ->
+            val description = stringResource(listOf(R.string.redact_left, R.string.redact_up,
+                R.string.redact_down, R.string.redact_right)[index])
             RmeSecondaryButton(
                 onClick = {
                     moveRedactionInDisplaySpace(
@@ -491,43 +518,55 @@ private fun RedactionAdjustmentControls(
                     )?.let(onUpdate)
                 },
                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-            ) { Text(label) }
+            ) { Text(label, Modifier.clearAndSetSemantics { contentDescription = description }) }
         }
     }
+    val shrink = stringResource(R.string.redact_shrink)
+    val grow = stringResource(R.string.redact_grow)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         RmeSecondaryButton(
             onClick = {
                 resizeRedactionInDisplaySpace(bounds, rotation, -0.025f)?.let(onUpdate)
             },
             modifier = Modifier.heightIn(min = 48.dp),
-        ) { Text("−") }
+        ) { Text("−", Modifier.clearAndSetSemantics { contentDescription = shrink }) }
         RmeSecondaryButton(
             onClick = {
                 resizeRedactionInDisplaySpace(bounds, rotation, 0.025f)?.let(onUpdate)
             },
             modifier = Modifier.heightIn(min = 48.dp),
-        ) { Text("+") }
+        ) { Text("+", Modifier.clearAndSetSemantics { contentDescription = grow }) }
     }
 }
 
 @Composable
-private fun RedactionPagePreview(
-    uri: Uri,
+internal fun RedactionPagePreview(
+    uri: Uri?,
     rotation: DocumentPageRotation,
     redactions: List<RedactionRegion>,
     selected: RedactionRegionId?,
     onSelect: (RedactionRegionId) -> Unit,
     onUpdate: (RedactionBounds) -> Unit,
+    page: SearchPage? = null,
+    highlights: List<RedactionBounds> = emptyList(),
+    readOnly: Boolean = false,
+    onReady: (Boolean) -> Unit = {},
 ) {
     val resolver = LocalContext.current.contentResolver
     val preview by rememberManagedDocumentPreview(
-        requestKey = uri to rotation,
-        decode = { decodeBoundedRedactionPreview(resolver, uri, rotation) },
+        requestKey = page ?: (uri to rotation),
+        decode = {
+            if (page != null) page.preview()
+            else decodeBoundedRedactionPreview(resolver, requireNotNull(uri), rotation)
+        },
     )
+    androidx.compose.runtime.LaunchedEffect(preview) {
+        onReady(preview is ManagedDocumentPreviewState.Ready)
+    }
     val minimumTargetPx = with(LocalDensity.current) { 48.dp.toPx() }
     val selectedOutlineColor = MaterialTheme.colorScheme.primary
     Surface(
-        Modifier.fillMaxWidth().heightIn(min = 260.dp, max = 520.dp),
+        Modifier.fillMaxWidth().heightIn(min = if (page == null) 260.dp else 140.dp, max = 520.dp),
         color = MaterialTheme.rmeColors.previewBackground,
         shape = MaterialTheme.shapes.large,
     ) {
@@ -539,19 +578,19 @@ private fun RedactionPagePreview(
                 )
                 is ManagedDocumentPreviewState.Ready -> ZoomableDocumentPreview(
                     bitmap = current.owner.bitmap.asImageBitmap(),
-                    resetKey = uri to rotation,
-                    description = stringResource(R.string.share_safe_redaction_preview),
+                    resetKey = page ?: (uri to rotation),
+                    description = stringResource(if (readOnly) R.string.redact_preview else R.string.share_safe_redaction_preview),
                     modifier = Modifier.aspectRatio(
                         current.owner.bitmap.width.toFloat() / current.owner.bitmap.height,
                     ),
                 ) {
                     Canvas(
                         Modifier.fillMaxSize().shareSafeRedactionDragGestures(
-                            previewKey = uri,
+                            previewKey = page ?: uri,
                             imageWidthPx = current.owner.bitmap.width,
                             imageHeightPx = current.owner.bitmap.height,
                             rotation = rotation,
-                            regions = redactions,
+                            regions = if (readOnly) emptyList() else redactions,
                             selectedId = selected,
                             minimumTargetPx = minimumTargetPx,
                             onSelect = onSelect,
@@ -564,11 +603,24 @@ private fun RedactionPagePreview(
                             imageWidthPx = current.owner.bitmap.width,
                             imageHeightPx = current.owner.bitmap.height,
                         )
-                        redactions.forEach { region ->
-                            val displayBounds = RedactionCoordinateMapper.rotate(
-                                region.bounds,
-                                rotation,
+                        fun coverage(bounds: RedactionBounds): RedactionBounds {
+                            val rotated = RedactionCoordinateMapper.rotate(bounds, rotation)
+                            if (page == null) return rotated
+                            return RedactionCoordinateMapper.coveredNormalizedBounds(rotated, page.width, page.height)
+                                ?: rotated
+                        }
+                        highlights.forEach { bounds ->
+                            val box = coverage(bounds)
+                            val origin = Offset(
+                                geometry.leftPx + box.left * geometry.widthPx,
+                                geometry.topPx + box.top * geometry.heightPx,
                             )
+                            val extent = Size(box.width * geometry.widthPx, box.height * geometry.heightPx)
+                            drawRect(androidx.compose.ui.graphics.Color(0x70FFCA28), origin, extent)
+                            drawRect(androidx.compose.ui.graphics.Color(0xFFBD5300), origin, extent, style = Stroke(2.dp.toPx()))
+                        }
+                        redactions.forEach { region ->
+                            val displayBounds = coverage(region.bounds)
                             val topLeft = Offset(
                                 geometry.leftPx + displayBounds.left * geometry.widthPx,
                                 geometry.topPx + displayBounds.top * geometry.heightPx,
@@ -679,6 +731,7 @@ private fun PurposeStep(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SizeStep(
     state: ShareSafeCopyWorkflowState.Configure,
@@ -701,9 +754,10 @@ private fun SizeStep(
     ToggleRow(stringResource(R.string.share_safe_size_toggle), state.targetSize.enabled, onEnabled)
     Text(stringResource(R.string.share_safe_size_support), color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.targetSize.enabled) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
+            verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.extraSmall),
         ) {
             presetBytes.forEach { bytes ->
                 RmeTonalChoice(
@@ -863,14 +917,14 @@ private fun ShareSafeResultActions(
             onClick = onSave,
             enabled = !saving,
             modifier = modifier.heightIn(min = 48.dp),
-        ) { Icon(Icons.Default.Save, null); Text(stringResource(R.string.share_safe_save)) }
+        ) { Icon(Icons.Default.Save, null); Text(stringResource(R.string.document_export_pdf)) }
     }
     val share: @Composable (Modifier) -> Unit = { modifier ->
         RmeSecondaryButton(
             onClick = onShare,
             enabled = !saving,
             modifier = modifier.heightIn(min = 48.dp),
-        ) { Icon(Icons.Default.Share, null); Text(stringResource(R.string.share_safe_share)) }
+        ) { Icon(Icons.Default.Share, null); Text(stringResource(R.string.pdf_share_action)) }
     }
     if (stacked) {
         save(Modifier.fillMaxWidth())
@@ -887,7 +941,7 @@ private fun ShareSafeResultActions(
 }
 
 @Composable
-private fun ShareSafeStickyActionRegion(content: @Composable ColumnScope.() -> Unit) {
+internal fun ShareSafeStickyActionRegion(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -966,7 +1020,7 @@ private fun <T> ChoiceRow(
 }
 
 @Composable
-private fun ToggleRow(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+internal fun ToggleRow(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1112,11 +1166,11 @@ private fun FinalPdfPreview(prepared: ShareSafePreparedPdf) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RmeIconButton(enabled = pageIndex > 0, onClick = { pageIndex-- }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.share_safe_previous_page))
+                Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.share_safe_previous_page))
             }
             Text(stringResource(R.string.share_safe_page_indicator, pageIndex + 1, prepared.pageCount))
             RmeIconButton(enabled = pageIndex < prepared.pageCount - 1, onClick = { pageIndex++ }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.share_safe_next_page))
+                Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(R.string.share_safe_next_page))
             }
         }
     }

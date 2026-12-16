@@ -41,11 +41,21 @@ class CardCopyActivityLifecycleTest {
                     workflow.onAcquisitionResult(Uri.fromFile(back))
                 }
                 waitForState(scenario) { state ->
-                    (state as? CardCopyWorkflowState.AcquireSides)?.back is CardCopySideState.Ready
+                    // Guided capture can already have advanced to review between polls.
+                    when (state) {
+                        is CardCopyWorkflowState.AcquireSides ->
+                            state.front is CardCopySideState.Ready && state.back is CardCopySideState.Ready
+                        is CardCopyWorkflowState.ReviewSides ->
+                            state.front is CardCopySideState.Ready && state.back is CardCopySideState.Ready
+                        else -> false
+                    }
                 }
                 scenario.onActivity { activity ->
                     val workflow = activity.cardCopyWorkflowForTest()
-                    workflow.continueToReview()
+                    if (activity.cardCopyWorkflowStateForTest() is CardCopyWorkflowState.AcquireSides) {
+                        workflow.continueToReview()
+                    }
+                    assertTrue(activity.cardCopyWorkflowStateForTest() is CardCopyWorkflowState.ReviewSides)
                     workflow.continueToLayout()
                     workflow.showPreview()
                     workflow.prepare()

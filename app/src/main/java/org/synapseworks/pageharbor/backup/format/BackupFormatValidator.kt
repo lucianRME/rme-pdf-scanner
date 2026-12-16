@@ -30,6 +30,18 @@ object BackupFormatValidator {
         }
     }
 
+    internal fun validatePaperwork(document: BackupDocumentRecord, manifest: BackupManifest, partner: (String) -> BackupDocumentRecord?) {
+        val ids = document.relatedIds
+        if (ids.isEmpty()) return
+        if (PAPERWORK_LINKS_FEATURE !in manifest.requiredFeatures || ids.size > 32 || ids.distinct().size != ids.size)
+            invalidMetadata("Invalid paperwork links.")
+        for (id in ids) {
+            BackupPathValidator.requireStableId(id, "relatedId")
+            if (id == document.documentId || document.documentId !in partner(id)?.relatedIds.orEmpty())
+                relationshipInvalid("Invalid paperwork link endpoints.")
+        }
+    }
+
     private val sha256 = Regex("[0-9a-f]{64}")
     private val featureName = Regex("[a-z0-9][a-z0-9._-]{0,127}")
     private val supportedFilters = setOf(
@@ -80,7 +92,7 @@ object BackupFormatValidator {
                 "The required-feature list is invalid.",
             )
         }
-        if (manifest.requiredFeatures.any { it !in supportedRequiredFeatures }) {
+        if (manifest.requiredFeatures.any { it !in supportedRequiredFeatures && (it != PAPERWORK_LINKS_FEATURE || manifest.formatVersion < 8) }) {
             throw backupFailure(
                 BackupFormatFailure.UNSUPPORTED_REQUIRED_FEATURE,
                 "The backup requires an unsupported feature.",
@@ -218,6 +230,8 @@ object BackupFormatValidator {
                 duplicateMetadataId("document")
             }
         }
+
+        documents.forEach { validatePaperwork(it, manifest, documentsById::get) }
 
         val pageIds = HashSet<String>(pages.size)
         val pagePositionsByDocument = HashMap<String, MutableSet<Int>>()

@@ -210,6 +210,7 @@ internal class WorkflowViewModel(application: Application): AndroidViewModel(app
                 withContext(Dispatchers.IO){
                     val check:()->Unit={ensureActive();check(epoch==token&&queue.active&&current())}
                     require(queue.ownedBytes()+prepared.digest.second+65536<=WORKFLOW_MAX_OWNED)
+                    com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplication<Application>())
                     frozen=org.synapseworks.pageharbor.xlsx.captureXlsxRecipe(queue.store.root,prepared,check)
                 }
                 ensureActive();check(epoch==token&&queue.active&&current()&&queue.data().recipes.any{it==recipe})

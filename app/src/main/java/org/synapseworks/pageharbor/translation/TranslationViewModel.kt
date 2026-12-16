@@ -1,5 +1,7 @@
 package org.synapseworks.pageharbor.translation
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
+import android.app.ActivityManager
 import android.app.Application
 import android.content.*
 import android.net.Uri
@@ -97,6 +99,14 @@ class TranslationViewModel(app:Application):AndroidViewModel(app){
  }
  fun changed(){if(visible&&!current())close()}
  fun edit(s:String){if(busy||picker)return;try{TranslationUtf8.encode(s);draft=s;draftRevision++;reviewed=false;invalidatePdf();correctionUndo=null;cancelCorrection()}catch(_:Exception){message="Draft must be well-formed Unicode and at most32768 UTF-8 bytes."}}
+ private fun hasTranslationMemory(app: Application, direction: TranslationDirection): Boolean {
+     if (!direction.usesMultilingualPack) return true
+     val manager = app.getSystemService(ActivityManager::class.java) ?: return false
+     val info = ActivityManager.MemoryInfo()
+     manager.getMemoryInfo(info)
+     return MultilingualPack.canLoad(info.availMem, info.threshold, info.lowMemory)
+ }
+
  fun translate(){
   if(busy||picker||!active||!current())return
   val app=getApplication<Application>()
@@ -105,6 +115,11 @@ class TranslationViewModel(app:Application):AndroidViewModel(app){
   val selectedDirection = direction
   val selected=try{val indices=pageScope.split(',').map{it.trim().toInt()-1};require(indices.size in 1..3&&indices.distinct().size==indices.size);indices.map{pages[it]}.also{require(it.all{p->p.text.isNotBlank()})}}catch(_:Exception){message="Choose1–3 distinct page numbers with current OCR, separated by commas.";return}
   val initial=try{TranslationPlan.plan(selected)}catch(_:Exception){message="Source exceeds8192 UTF-8 bytes/32 segments or contains unsupported Unicode. Select fewer pages.";return}
+  val memoryWarning = app.getString(PrivacyR.string.translation_memory_limit)
+  if (!hasTranslationMemory(app, selectedDirection)) {
+      message = memoryWarning
+      return
+  }
   if(!LocalModelUse.running.compareAndSet(false,true)){message="Another model consumer is finishing. Close it, wait, then retry.";return}
   val token=++epoch;val stop=AtomicBoolean(false);flag=stop;busy=true;progress=0;automatic="";draft="";reviewed=false;invalidatePdf();correctionUndo=null;cancelCorrection();message="Validating model and translating locally…";val handler=Handler(Looper.getMainLooper())
   Thread({var result:String?=null;var acceptedTrace:List<TranslationPiece> = emptyList();var acceptedOutputs:List<String> = emptyList();var failure = when {
@@ -122,6 +137,11 @@ class TranslationViewModel(app:Application):AndroidViewModel(app){
     }
     store.usePack(::checkJob) { root ->
      checkJob()
+     // Verifying the archive can take time. Recheck before allocating native sessions.
+     if (!hasTranslationMemory(app, selectedDirection)) {
+         failure = memoryWarning
+         return@usePack
+     }
      val className = if (selectedDirection.usesMultilingualPack) "MultilingualModelRuntime" else "KnownModelRuntime"
      val type = Class.forName("org.synapseworks.pageharbor.resourcepack.$className")
      val client = when {
@@ -148,7 +168,24 @@ class TranslationViewModel(app:Application):AndroidViewModel(app){
       result=perPage.joinToString("\n\n");require(result!!.toByteArray(Charsets.UTF_8).size<=32768);acceptedTrace=queue.toList();acceptedOutputs=outputs.toList();checkJob()
      }finally{client.close()}
     }
-   }catch(t:Throwable){result=null;var cause:Throwable?=t;repeat(8){when(cause?.message){"MODEL_LOAD_LIMIT"->failure="Model loading exceeded10 seconds after native return. Use supported hardware; no draft accepted.";"MISSING_EOS_OR_OUTPUT_LIMIT"->failure+=" Model did not reach EOS within64 output tokens.";"SEGMENT_TIME_LIMIT"->failure+=" Segment exceeded20 seconds after native return.";"JOB_TIME_LIMIT"->failure="The120-second cooperative job budget was exhausted; no complete draft accepted."};cause=cause?.cause}}
+   } catch (error: Throwable) {
+       result = null
+       var cause: Throwable? = error
+       for (depth in 0 until 8) {
+           if (cause == null) break
+           if (cause is OutOfMemoryError) {
+               failure = memoryWarning
+               break
+           }
+           when (cause.message) {
+               "MODEL_LOAD_LIMIT" -> failure = "Model loading exceeded10 seconds after native return. Use supported hardware; no draft accepted."
+               "MISSING_EOS_OR_OUTPUT_LIMIT" -> failure += " Model did not reach EOS within64 output tokens."
+               "SEGMENT_TIME_LIMIT" -> failure += " Segment exceeded20 seconds after native return."
+               "JOB_TIME_LIMIT" -> failure = "The120-second cooperative job budget was exhausted; no complete draft accepted."
+           }
+           cause = cause.cause
+       }
+   }
    finally{LocalModelUse.running.set(false);val value=result;handler.post{if(token==epoch){busy=false;if(active&&current()&&!stop.get()&&value!=null){automatic=value;draft=value;trace=acceptedTrace;segmentOutputs=acceptedOutputs;draftRevision++;message="Automatic draft ready. Model sessions closed and lease released. Review meaning, names, negation and numbers; human bilingual review not performed."}else message=if(stop.get())"Cancelled after native return; no draft accepted." else failure}}}
   },"local-document-translation").start()
  }

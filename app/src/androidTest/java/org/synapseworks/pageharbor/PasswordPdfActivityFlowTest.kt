@@ -95,7 +95,7 @@ class PasswordPdfActivityFlowTest {
         lock.disableAfterAuthentication()
     }
     private fun open() {
-        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithTag("document-more").performClick()
         compose.onNodeWithText("Password-protected PDF").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(30_000) { model().state.source != null && !model().state.busy }
         compose.onNodeWithTag("protect-password").assertExists()

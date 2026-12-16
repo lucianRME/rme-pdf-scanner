@@ -27,26 +27,26 @@ internal fun Instrumentation.formFirstOffline(){
     fun confirm(){until{if(node{it.text?.toString()=="I checked the values, choices and all listed pages."}!=null)true else{scroll();false}}
         until{if(activate(node{it.isCheckable&&!it.isChecked}))true else{scroll();false}}}
     fun replace(old:String,new:String){repeat(14){scroll(true);SystemClock.sleep(20)};until{val x=node{it.isEditable&&it.text?.toString()?.contains(old)==true};if(x!=null)x.performAction(Node.ACTION_SET_TEXT,Bundle().apply{putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,new)})else{scroll();false}}}
-    fun destination(){until{val x=node{it.contentDescription?.toString() in listOf("Show roots","Show navigation drawer")};x?.performAction(Node.ACTION_CLICK)==true};until{var x=node{n->if(n.text?.toString()!="Downloads")false else{var parent:Node?=n;var found=false;repeat(12){if(parent?.viewIdResourceName?.endsWith("/roots_list")==true)found=true;parent=parent?.parent};found}}
-            if(activate(x))true else{val roots=node{it.viewIdResourceName?.endsWith("/roots_list")==true};if(roots?.performAction(Node.ACTION_SCROLL_FORWARD)==false)roots.performAction(Node.ACTION_SCROLL_BACKWARD);false}};click("Save")}
+    val picker = org.synapseworks.pageharbor.workflow.WorkflowSystemUi(this)
     addMonitor(monitor)
     try{
         runOnMainSync{vm.onSavedForTest={saved=it}}
         formSmokeStage="reachable-input"
-        formSmokeStage="more";click("More");formSmokeStage="entry";click("Fill PDF form"){vm.state!=null};formSmokeStage="picker";click("Choose PDF form");formSmokeStage="load";until{vm.state?.phase==FormPhase.EDIT||vm.state?.message!=null};check(vm.state?.phase==FormPhase.EDIT)
+        formSmokeStage="tools";click(app.getString(org.synapseworks.pageharbor.R.string.navigation_tools));formSmokeStage="entry";click("Fill PDF form"){vm.state!=null};formSmokeStage="picker";click("Choose PDF form");formSmokeStage="load";until{vm.state?.phase==FormPhase.EDIT||vm.state?.message!=null};check(vm.state?.phase==FormPhase.EDIT)
         check(vm.state!!.model!!.fields.size==7&&vm.state!!.values["reference"]==listOf("KEEP 0010"))
         formSmokeStage="text-control"
         replace("Alex 0012","Zoë €123");until{vm.state!!.values["customer.name"]==listOf("Zoë €123")}
         formSmokeStage="review-and-prepare"
         click("Review all values"){vm.state?.phase==FormPhase.REVIEW};until{vm.state?.phase==FormPhase.REVIEW};confirm();until{vm.state?.confirmed==true};click("Prepare filled PDF");until{vm.state?.phase==FormPhase.READY}
         formSmokeStage="actual-cancel"
-        click("Save PDF copy");until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
-        ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("input keyevent 4")).use{it.readBytes()};until{vm.state?.phase==FormPhase.READY};check(saved==null&&!vm.state!!.confirmed)
+        click("Save PDF copy")
+        picker.cancelDocumentSave(40000) { vm.state?.phase == FormPhase.DESTINATION }
+        check(vm.state?.phase == FormPhase.READY)
+        check(saved==null&&!vm.state!!.confirmed)
         formSmokeStage="actual-save"
-        confirm();until{vm.state?.confirmed==true};click("Save PDF copy");destination();until{saved!=null&&vm.state?.message=="PDF copy saved."}
+        confirm();until{vm.state?.confirmed==true};click("Save PDF copy");picker.saveToDownloads(40000);until{saved!=null&&vm.state?.message=="PDF copy saved."}
         val collected=File(app.getExternalFilesDir(null),"m23-evidence").apply{mkdirs()};File(collected,"m23-optimized-ui.pdf").writeBytes(app.contentResolver.openInputStream(saved!!)!!.use{it.readBytes()})
         check(MessageDigest.isEqual(before,MessageDigest.getInstance("SHA-256").digest(file.readBytes())))
-        android.provider.DocumentsContract.deleteDocument(app.contentResolver,saved!!);saved=null
         click("Correct values");until{vm.state?.phase==FormPhase.EDIT};check(vm.state!!.review==null)
         // Engine coverage in the actual optimized package, using independently frozen expected values.
         formSmokeStage="independent-frozen-engine"
@@ -59,6 +59,10 @@ internal fun Instrumentation.formFirstOffline(){
             val source=File(dir,"declined.pdf").apply{writeBytes(app.assets.open(declined.getString(n)+".pdf").use{it.readBytes()})};var refused=false;try{FormPdfEngine.inspect(source,File(dir,"scratch"))}catch(_:Exception){refused=true};check(refused)
         }
         runOnMainSync{vm.background(false);check(vm.state!!.model==null);vm.setActive(true);vm.close()}
+        // Downloads updates MediaStore asynchronously on close. Retain the
+        // synthetic output through the engine checks before deleting its row.
+        check(android.provider.DocumentsContract.deleteDocument(app.contentResolver, saved!!))
+        saved = null
     }catch(t:Throwable){
         formSmokeStage+=":"+(vm.state?.phase?.name?:"closed")+":"+(FormFailure.entries.firstOrNull{it.message==vm.state?.message}?.name?:"none")
         runCatching{val evidence=File(app.getExternalFilesDir(null),"m23-evidence").apply{mkdirs()};val bitmap=uiAutomation.takeScreenshot();File(evidence,"m23-optimized-failure.png").outputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}

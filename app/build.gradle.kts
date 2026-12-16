@@ -1,8 +1,25 @@
+import com.android.build.api.artifact.SingleArtifact
+import java.util.zip.ZipFile
+import java.time.LocalDate
+import java.util.Base64
+import java.security.KeyFactory
+import java.security.interfaces.RSAPublicKey
+import java.security.spec.X509EncodedKeySpec
 import java.util.Properties
 import java.security.MessageDigest
 import java.nio.file.Files
 
+val foundingPlayProbe = providers.gradleProperty("rmeFoundingPlayProbe").orNull == "true"
+val licenseTest = providers.gradleProperty("rmeFoundingLicenseTest").orNull == "true"
+require(!licenseTest || foundingPlayProbe) { "License testing requires the opt-in Play build." }
 val productionApplicationId = "org.synapseworks.pageharbor"
+// Public Play app-signing certificate for RME Sync. A build property cannot silently
+// disable or substitute the reviewed identity. Direct builds retain same-publisher trust.
+val syncPlayCertificate = "fda3dd67784832be2ed9f7b99e9c3958d4572ddf8eed172073c6a948d2d9c234"
+val syncSignerPin = providers.gradleProperty("rmeSyncSignerSha256").orElse(syncPlayCertificate).get()
+require(syncSignerPin.equals(syncPlayCertificate, ignoreCase = true)) {
+    "rmeSyncSignerSha256 must match the verified RME Sync Play deployment certificate."
+}
 val phase2TestApplicationId = "$productionApplicationId.phase2test"
 
 // Local, explicitly provisioned qualified M35 bundle. No download or fallback.
@@ -142,6 +159,15 @@ val productionPlayTaskRequested = requestedTaskNames.any { taskName ->
 }
 val productionSigningAuthorized = productionSigningOptedIn && productionPlayTaskRequested
 
+// Only direct distribution and its development previews include voluntary support.
+// Default every other build (including new Play verification profiles) to no links.
+val donationBuildTypes = buildSet {
+    add("githubRelease")
+    add("debug")
+    // The catalog and license probes reuse the isolated phase2Test ID.
+    if (!foundingPlayProbe) add("phase2Test")
+}
+
 fun runGitCommand(vararg args: String): String? {
     if (!rootProject.layout.projectDirectory.file(".git").asFile.exists()) return null
 
@@ -171,11 +197,13 @@ android {
     }
 
     defaultConfig {
+        manifestPlaceholders["foundingPilotApplication"] = "org.synapseworks.pageharbor.premium.PilotApplication"
         applicationId = productionApplicationId
+        buildConfigField("String", "SYNC_SIGNER_SHA256", "\"\"")
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.8.0"
+        versionCode = 24
+        versionName = "1.9.0"
 
         // Gradle generates the test manifest's instrumentation entry. Explicit
         // SDK runner builds are synthetic tests only; the default stays AndroidX.
@@ -183,6 +211,10 @@ android {
             "org.synapseworks.pageharbor.validation.M35ConsumerSmokeInstrumentation"
         else "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_REVISION", "\"unknown\"")
+        // Set only when an owner has selected the common public launch date. Checkout remains disconnected.
+        val foundingPreviewStart = providers.gradleProperty("rmeFoundingPreviewStart").orNull?.let { LocalDate.parse(it).toString() }.orEmpty()
+        buildConfigField("String", "FOUNDING_PREVIEW_START", "\"$foundingPreviewStart\"")
+        buildConfigField("String", "FOUNDING_PILOT_START", "\"\"")
         buildConfigField("String", "BUILD_TYPE_LABEL", "\"release\"")
         buildConfigField("boolean", "SHOW_BUILD_DETAILS", "false")
         buildConfigField("boolean", "M35_OFFICE_ENABLED", (officeBundle != null).toString())
@@ -254,6 +286,8 @@ android {
             applicationIdSuffix = ".phase2test"
             matchingFallbacks += listOf("debug")
             buildConfigField("String", "GIT_REVISION", "\"${gitRevisionForDebugBuild()}\"")
+            val foundingPilotStart = providers.gradleProperty("rmeFoundingPilotStart").orNull?.let { LocalDate.parse(it).toString() }.orEmpty()
+            buildConfigField("String", "FOUNDING_PILOT_START", "\"$foundingPilotStart\"")
             buildConfigField("String", "BUILD_TYPE_LABEL", "\"phase2Test\"")
             buildConfigField("boolean", "SHOW_BUILD_DETAILS", "true")
         }
@@ -267,6 +301,7 @@ android {
         }
 
         release {
+            buildConfigField("String", "SYNC_SIGNER_SHA256", "\"$syncSignerPin\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -278,6 +313,23 @@ android {
             }
         }
 
+        create("githubRelease") {
+            initWith(getByName("release"))
+            buildConfigField("String", "SYNC_SIGNER_SHA256", "\"\"")
+            // The direct APK uses its own signing process, never the Play upload key.
+            signingConfig = null
+            matchingFallbacks += listOf("release")
+        }
+
+        if (foundingPlayProbe) {
+            create("playCatalogReview") {
+                initWith(getByName("release"))
+                // Same package as the Play listing, with no signing, simulation or premium gates.
+                signingConfig = null
+                matchingFallbacks += listOf("release")
+                buildConfigField("String", "FOUNDING_PREVIEW_START", "\"\"")
+            }
+        }
         // Release optimization with a separate synthetic-data application identity.
         create("m04R8Smoke") {
             initWith(getByName("release"))
@@ -309,6 +361,15 @@ android {
         }
     }
 
+    buildTypes.forEach { type ->
+        val source = if (type.name in donationBuildTypes) "withDonations" else "withoutDonations"
+        sourceSets.getByName(type.name).kotlin.directories.add("src/$source/java")
+    }
+
+    if (testBuildType in donationBuildTypes) {
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/withDonationsAndroidTest/java")
+    }
+
     for (name in listOf("m36PackSmoke", "m36PackR8")) {
         sourceSets.getByName(name).kotlin.directories.add("src/m36Test/java")
         sourceSets.getByName(name).assets.srcDir("src/m36Test/assets")
@@ -316,6 +377,38 @@ android {
         providers.gradleProperty("rmeM36CmuFixtures").orNull?.let { sourceSets.getByName(name).assets.srcDir(it) }
     }
 
+    if (foundingPlayProbe) {
+        buildTypes.getByName("phase2Test").manifestPlaceholders["foundingPilotApplication"] =
+            "org.synapseworks.pageharbor.premium.PlayProbeApplication"
+        for (variant in listOf("phase2Test", "playCatalogReview")) {
+            sourceSets.getByName(variant).kotlin.directories.add("src/foundingCatalog/java")
+        }
+        buildTypes.getByName("playCatalogReview").manifestPlaceholders["catalogApplication"] =
+            "org.synapseworks.pageharbor.premium.CatalogReviewApplication"
+        if (licenseTest) {
+            val start = LocalDate.parse(providers.gradleProperty("rmeLicenseStart").get()).toString()
+            val testDay = providers.gradleProperty("rmeLicenseDay").orNull?.toInt() ?: 0
+            require(testDay >= 0) { "License campaign day must be zero (real time) or a positive day number." }
+            val key = providers.gradleProperty("rmePlayLicensePublicKey").get()
+            val decoded = Base64.getDecoder().decode(key)
+            val rsa = KeyFactory.getInstance("RSA")
+                .generatePublic(X509EncodedKeySpec(decoded)) as RSAPublicKey
+            require(rsa.modulus.bitLength() >= 2048) { "Supply the Play app's RSA public licensing key." }
+            val app = "org.synapseworks.pageharbor.premium.LicenseTestApplication"
+            buildTypes.getByName("phase2Test").manifestPlaceholders["foundingPilotApplication"] = app
+            buildTypes.getByName("playCatalogReview").manifestPlaceholders["catalogApplication"] = app
+            for (variant in listOf("phase2Test", "playCatalogReview")) {
+                sourceSets.getByName(variant).kotlin.directories.add("src/foundingLicense/java")
+                buildTypes.getByName(variant).buildConfigField("int", "LICENSE_DAY", testDay.toString())
+                buildTypes.getByName(variant).buildConfigField("String", "LICENSE_START", "\"$start\"")
+                buildTypes.getByName(variant).buildConfigField("String", "LICENSE_PUBLIC_KEY", "\"$key\"")
+            }
+            sourceSets.getByName("androidTest").kotlin.directories.add("src/foundingLicenseTest/java")
+        }
+        sourceSets.getByName("phase2Test").kotlin.directories.add("src/foundingPlayProbe/java")
+        require(testBuildType == "phase2Test") { "Store checks require the isolated pilot." }
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/foundingPlayProbeTest/java")
+    }
     sourceSets.getByName("m00Benchmark") {
         kotlin.directories.add("src/phase2Test/java")
         manifest.srcFile("src/phase2Test/AndroidManifest.xml")
@@ -475,8 +568,17 @@ tasks.matching { it.name == "assembleRelease" }.configureEach {
 }
 
 dependencies {
+    for (type in donationBuildTypes) {
+        add("${type}Implementation", project(":donation-resources"))
+    }
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("Use the Android release containing the GHSA-xxph-c9ww-hj94 fix")
+        }
+    }
     if(modelBundle != null) implementation(files(modelBundle.resolve("libs/ort-core.jar"),modelBundle.resolve("libs/tokenizer-jni.jar")))
     if (translationPlayDelivery) implementation("com.google.android.play:asset-delivery:2.3.0")
+    implementation(project(":privacy-resources"))
     implementation(libs.zxing.core)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.camera.core)
@@ -517,6 +619,11 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    if (foundingPlayProbe) {
+        for (variant in listOf("phase2Test", "playCatalogReview")) {
+            add("${variant}Implementation", "com.android.billingclient:billing:9.1.0")
+        }
+    }
     add("phase2TestImplementation", libs.androidx.compose.ui.tooling)
     add("phase2TestImplementation", libs.androidx.compose.ui.test.manifest)
 }
@@ -543,7 +650,76 @@ abstract class QuietPdfBoxFactory : com.android.build.api.instrumentation.AsmCla
             }
         }
 }
+// Inspect the actual packaged DEX and compiled resources. Never scan arbitrary
+// assets (OCR dictionaries and test documents can contain ordinary payment words).
+object DistributionCheck {
+    private val destinations = setOf(
+        "github.com/sponsors/lucianRME", "revolut.me/lirimie",
+        "paypal.me/LucianIrimie", "/donate/",
+    )
+    private val identifiers = setOf(
+        "more_donate_title", "more_donate_description", "donation_title", "donation_description",
+        "donation_website", "donate_no_browser", "donation_copy", "donation_close",
+        "donation_github", "donation_revolut", "donation_paypal",
+    )
+    private const val legacyDonationPath = "/rme-pdf-scanner/donate/"
+    private val markers = destinations + identifiers + setOf(
+        legacyDonationPath,
+        "org/synapseworks/pageharbor/support/Donation", "org/synapseworks/pageharbor/donations/",
+        "Support RME PDF Scanner", "View donation page",
+    )
+
+    fun verify(file: File, github: Boolean) {
+        val found = mutableSetOf<String>()
+        ZipFile(file).use { zip ->
+            for (entry in zip.entries()) {
+                val name = entry.name
+                if (!name.endsWith(".dex") && !name.endsWith("resources.arsc") &&
+                    !name.endsWith("resources.pb") && !name.endsWith("AndroidManifest.xml")) continue
+                // Resource strings may be UTF-8 or UTF-16LE. Markers are ASCII.
+                val content = zip.getInputStream(entry).use { it.readBytes() }
+                    .toString(Charsets.ISO_8859_1).replace("\u0000", "")
+                markers.filterTo(found) { it in content }
+            }
+        }
+        if (github) {
+            check(legacyDonationPath !in found) { "Legacy donation URL in ${file.name}" }
+            val missing = (destinations + identifiers) - found
+            check(missing.isEmpty()) { "GitHub support missing from ${file.name}: $missing" }
+        } else {
+            check(found.isEmpty()) { "Forbidden donation markers in ${file.name}: $found" }
+        }
+        println("Distribution verified: ${file.name} (donations=$github)")
+    }
+}
+
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    // Keep this expectation independent of the source-set allowlist. It must
+    // catch a mistaken dependency or code moved back to main, including on CI.
+    val type = variant.buildType
+    if (type != "debug" && !(type == "phase2Test" && !foundingPlayProbe)) {
+        val github = type == "githubRelease"
+        val suffix = variant.name.replaceFirstChar { it.uppercase() }
+        val apkFolder = variant.artifacts.get(SingleArtifact.APK)
+        val bundle = variant.artifacts.get(SingleArtifact.BUNDLE)
+        tasks.configureEach {
+            when (name) {
+                "bundle$suffix" -> doLast { DistributionCheck.verify(bundle.get().asFile, github) }
+                "assemble$suffix" -> doLast {
+                    val files = apkFolder.get().asFile.listFiles { f -> f.extension == "apk" }
+                    check(!files.isNullOrEmpty()) { "No APK found for $suffix" }
+                    files.forEach { DistributionCheck.verify(it, github) }
+                }
+            }
+        }
+    }
+
+    if (variant.buildType == "playCatalogReview") {
+        providers.gradleProperty("rmeCatalogVersionCode").orNull?.toInt()?.let { code ->
+            require(code in 1..2_100_000_000) { "Invalid catalog review version code." }
+            variant.outputs.forEach { it.versionCode.set(code) }
+        }
+    }
     variant.instrumentation.transformClassesWith(QuietPdfBoxFactory::class.java,com.android.build.api.instrumentation.InstrumentationScope.ALL){}
 }
 

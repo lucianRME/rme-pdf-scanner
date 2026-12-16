@@ -1,0 +1,13 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="48dp"
+    android:minHeight="48dp"
+    android:minResizeWidth="48dp"
+    android:minResizeHeight="48dp"
+    android:targetCellWidth="1"
+    android:targetCellHeight="1"
+    android:description="@string/scan_widget_description"
+    android:initialLayout="@layout/scan_compact"
+    android:previewLayout="@layout/scan_compact"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

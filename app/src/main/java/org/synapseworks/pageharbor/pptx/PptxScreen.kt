@@ -15,7 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -55,7 +59,11 @@ import org.synapseworks.pageharbor.ui.home.rememberManagedDocumentPreview
                 if(bitmap!=null){val image=bitmap.asImageBitmap()
                 Canvas(Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat()/bitmap.height).testTag("pptx-preview").pointerInput(vm.capture,vm.page,vm.sourceView,enabled){var start=Offset.Zero
                     detectDragGestures(onDragStart={start=it;region=null},onDrag={change,_->if(enabled&&vm.sourceView){val a=(start.x/size.width).coerceIn(0f,1f);val b=(start.y/size.height).coerceIn(0f,1f);val x=(change.position.x/size.width).coerceIn(0f,1f);val y=(change.position.y/size.height).coerceIn(0f,1f);if(kotlin.math.abs(a-x)>.003f&&kotlin.math.abs(b-y)>.003f)region=DocxBox(minOf(a,x),minOf(b,y),maxOf(a,x),maxOf(b,y))};change.consume()})
-                }){drawImage(image,dstSize=androidx.compose.ui.unit.IntSize(size.width.toInt(),size.height.toInt()));if(vm.sourceView)region?.let{drawRect(Color.Red,Offset(it.left*size.width,it.top*size.height),androidx.compose.ui.geometry.Size(it.width*size.width,it.height*size.height),style=Stroke(3f))}}
+                }) {
+                    if (vm.preview === request) {
+                        drawPptxPreview(image, if (vm.sourceView) region else null)
+                    }
+                }
             }}}
             if(d.mode==PptxMode.EDITABLE) {
                 Text("Font requests: Arial; Helvetica for Greek/µ; East Asian fallback depends on the reader. Supplied BMP Latin/Greek/Cyrillic/East Asian LTR text is supported; original-font recovery, RTL/Indic/emoji and unrestricted reconstruction stay open. Editable rotated or annotated/signature pages are unsupported; use image mode.")
@@ -104,4 +112,19 @@ import org.synapseworks.pageharbor.ui.home.rememberManagedDocumentPreview
         Spacer(Modifier.height(24.dp))
     }
     omit?.let{id->AlertDialog(onDismissRequest={omit=null},title={Text("Explicitly omit this object?")},text={Text("Source lines are recorded as deliberately omitted from this export. Original source bytes and raw OCR remain unchanged. This is not secure removal.")},confirmButton={RmeTextButton(onClick={vm.omit(id);omit=null}){Text("Omit object")}},dismissButton={RmeTextButton(onClick={omit=null}){Text("Keep object")}})}
+}
+
+internal fun DrawScope.drawPptxPreview(image: ImageBitmap, region: DocxBox?) {
+    // A recorded Compose layer may redraw after locking or replacing its owner.
+    // Check here, on the same thread that recycles managed preview pixels.
+    if (image.asAndroidBitmap().isRecycled) return
+    drawImage(image, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+    region?.let {
+        drawRect(
+            Color.Red,
+            Offset(it.left * size.width, it.top * size.height),
+            androidx.compose.ui.geometry.Size(it.width * size.width, it.height * size.height),
+            style = Stroke(3f),
+        )
+    }
 }

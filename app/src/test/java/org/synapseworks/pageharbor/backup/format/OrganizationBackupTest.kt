@@ -20,6 +20,20 @@ class OrganizationBackupTest {
         BackupFormatValidator.validateDocumentOrganization(old,7,emptySet())
         assertThrows(BackupFormatException::class.java){validate(manifest,old)}
     }
+    @Test fun paperworkRequiresReciprocalDistinctEndpointsAndDeclaresCompatibility() {
+        val pair = manifest.copy(requiredFeatures = listOf(PAPERWORK_LINKS_FEATURE))
+        val a = document.copy(documentId="a",relatedIds=listOf("b"))
+        val b = document.copy(documentId="b",relatedIds=listOf("a"))
+        val nodes = listOf(a,b).associateBy { it.documentId }
+        BackupFormatValidator.validatePaperwork(a,pair,nodes::get)
+        assertEquals(a,BackupJsonCodec.decodeDocument(BackupJsonCodec.encodeDocument(a),BackupFormatLimits()))
+        for (bad in listOf(a.copy(relatedIds=listOf("b","b")),a.copy(relatedIds=listOf("a")),a.copy(relatedIds=listOf("unknown")))) {
+            assertThrows(BackupFormatException::class.java) { BackupFormatValidator.validatePaperwork(bad,pair,nodes::get) }
+        }
+        assertThrows(BackupFormatException::class.java) { BackupFormatValidator.validatePaperwork(a,manifest,nodes::get) }
+        assertThrows(BackupFormatException::class.java) { BackupFormatValidator.validatePaperwork(a,pair) { b.copy(relatedIds=emptyList()) } }
+        assertThrows(BackupFormatException::class.java) { M25BackupFormatValidator.validateCompatibility(pair) }
+    }
     @Test fun malformedDuplicateOrOrphanMetadataCannotBeSilentlyDropped() {
         listOf(document.copy(tagIds=listOf("absent")),document.copy(tagIds=listOf("tag-one","tag-one")),document.copy(tagIds=(1..33).map{"tag-$it"})).forEach {
             assertThrows(BackupFormatException::class.java){validate(manifest,it)}

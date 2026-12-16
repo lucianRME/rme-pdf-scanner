@@ -736,6 +736,11 @@ internal class RestoreStagingIndex(
             record.contentSha256?.let(::sha256)
             BackupFormatValidator.validateDocumentProvenance(record)
             BackupFormatValidator.validateDocumentOrganization(record, manifest.formatVersion, knownTags)
+            BackupFormatValidator.validatePaperwork(record, manifest) { id ->
+                database.rawQuery("SELECT json FROM $TABLE_DOCUMENTS WHERE record_id = ?", arrayOf(id)).use { cursor ->
+                    if (cursor.moveToFirst()) BackupJsonCodec.decodeDocument(cursor.getString(0), limits) else null
+                }
+            }
         }
         scanJson(TABLE_PAGES, BackupJsonCodec::decodePage) { record: BackupPageRecord ->
             stableId(record.pageId, "pageId")

@@ -83,7 +83,10 @@ internal class LibraryBackupSpoolBuilder(
         BackupJsonCodec.writeFolders(sequenceOf(record), output(RME_BACKUP_FOLDERS_PATH), limits)
     }
 
+    private var hasPaperworkLinks = false
+
     fun appendDocument(record: BackupDocumentRecord) {
+        if (record.relatedIds.isNotEmpty()) hasPaperworkLinks = true
         requireCount(++documentCount, limits.maximumDocumentCount)
         BackupJsonCodec.writeDocuments(sequenceOf(record), output(RME_BACKUP_DOCUMENTS_PATH), limits)
     }
@@ -239,6 +242,7 @@ internal class LibraryBackupSpoolBuilder(
             summary = summary,
             ocrManifest = ocr,
             tags = tags.toList(),
+            hasPaperworkLinks = hasPaperworkLinks,
             serializedMetadataBytes = metadataBytes,
             spoolBytes = spoolBytes,
             zipEntryCount = addExact(

@@ -36,7 +36,7 @@ class FingerRemovalActivityTest {
  }
  @After fun cleanup(){compose.runOnIdle{editor().close();session().clearScan()};root.deleteRecursively()}
  private fun click(tag:String){val node=compose.onNodeWithTag(tag);if(tag !in setOf("removal-cancel","removal-preview","removal-apply","finger-keep"))node.performScrollTo();node.assertIsDisplayed().performClick()}
- private fun open(){if(compose.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty())compose.onNodeWithContentDescription("Edit").performClick();compose.onNodeWithText("Automatic finger removal").performScrollTo().performClick();ready()}
+ private fun open(){compose.onNodeWithTag("document-edit").performClick();compose.onNodeWithText("Automatic finger removal").performScrollTo().performClick();ready()}
  private fun ready(){compose.waitUntil(30_000){editor().state?.analysis!=null&&editor().state?.work==null};compose.waitUntil(30_000){compose.onAllNodesWithTag("removal-loading").fetchSemanticsNodes().isEmpty()};compose.onAllNodesWithTag("removal-unavailable").assertCountEquals(0)}
  private fun paint(x:Float=20f/512,y:Float=249f/384){
   val rotation=editor().state!!.page.rotation.degrees;val p=AnnotationPoint(x,y).rotated(rotation);val iw=if(rotation%180==0)512f else 384f;val ih=if(rotation%180==0)384f else 512f

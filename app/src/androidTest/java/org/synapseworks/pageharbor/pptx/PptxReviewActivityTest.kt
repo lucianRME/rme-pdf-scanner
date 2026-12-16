@@ -39,7 +39,17 @@ class PptxReviewActivityTest {
     private fun fill(){scroll("pptx-text-1").performTextReplacement("Reviewed native paragraph")}
     private fun generate(){fill();scroll("pptx-result").performClick();ready();scroll("pptx-reviewed").performClick();scroll("pptx-generate").performClick();compose.waitUntil(30000){!vm.busy&&vm.prepared!=null}}
     @Test fun nativeCorrectionFreshPreviewExplicitReviewAndGeneration(){
-        scroll("pptx-color-1").performTextReplacement("17395B");scroll("pptx-color-apply-1").performClick()
+        scroll("pptx-color-1").performTextReplacement("17395B")
+        compose.onNodeWithTag("pptx-color-1").assertTextContains("17395B")
+        // Finish the IME transition before scrolling and tapping Apply.
+        compose.runOnIdle {
+            val window = compose.activity.window
+            compose.activity.currentFocus?.clearFocus()
+            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+                .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
+        scroll("pptx-color-apply-1").assertIsDisplayed().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("17395B", vm.deck!!.pages.single().items.single().color) }
         generate();val p=vm.prepared!!;assertEquals("Reviewed native paragraph",p.deck.pages.single().items.single().text);assertEquals("17395B",p.deck.pages.single().items.single().color)
         scroll("pptx-text-1").performTextReplacement("Expanded reviewed text\nSecond paragraph")
         assertNull(vm.prepared);assertTrue(vm.previewStale);assertFalse(vm.deck!!.pages.single().coverage)

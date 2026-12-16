@@ -50,6 +50,8 @@ data class SearchablePdfRequest(
     val scratchDirectory: File? = null,
     /** Use standard invisible glyphs for readers that skip the default blank Type 3 text layer. */
     val standardInvisibleGlyphs: Boolean = false,
+    /** Share-Safe verifies a closed PDF structure that excludes marked content and structure trees. */
+    val includeReadingTags: Boolean = true,
 )
 
 sealed interface SearchablePdfGenerationResult {
@@ -115,7 +117,9 @@ class PdfBoxSearchablePdfGenerator(context: Context) : SearchablePdfGenerator {
                             page.ocrResult?.layout?.lines.orEmpty().asSequence().map { it.text }
                         },
                     )
-                    val readingTags = if (request.pages.any { it.ocrResult?.layout?.lines?.isNotEmpty() == true }) {
+                    val readingTags = if (request.includeReadingTags &&
+                        request.pages.any { it.ocrResult?.layout?.lines?.isNotEmpty() == true }
+                    ) {
                         SearchablePdfReadingTags()
                     } else null
                     request.pages.forEach { page ->

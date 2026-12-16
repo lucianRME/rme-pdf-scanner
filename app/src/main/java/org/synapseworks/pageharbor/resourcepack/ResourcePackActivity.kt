@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.resourcepack
 
+import androidx.activity.enableEdgeToEdge
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeSecondaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
@@ -228,12 +229,14 @@ class ResourcePackActivity : FragmentActivity() {
         }
     }
     override fun onCreate(state:Bundle?) {
-        super.onCreate(state); window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(state)
+        enableEdgeToEdge()
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setPageHarborContent { val state by lock.state.collectAsState()
             LaunchedEffect(state.phase){if(state.phase==AppLockPhase.LOCKED){cancelImport();closeLookup();closeModel();pending=null;packs=emptyList()}else consumeDelivered()}
             if(state.phase==AppLockPhase.LOCKED) AppLockScreen(state,authentication.availability(),{lock.authenticate(authentication)},{startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))},{finish()})
             else Column(
-                Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+                Modifier.fillMaxSize().safeDrawingPadding()
                     .verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

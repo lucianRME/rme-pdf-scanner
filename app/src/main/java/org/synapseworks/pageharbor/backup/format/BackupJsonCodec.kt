@@ -298,6 +298,14 @@ object BackupJsonCodec {
             append(jsonString(id))
         }
         append(']')
+        if (record.relatedIds.isNotEmpty()) {
+            append(",\"relatedIds\":[")
+            record.relatedIds.forEachIndexed { index, id ->
+                if (index > 0) append(',')
+                append(jsonString(id))
+            }
+            append(']')
+        }
         append('}')
     }
 
@@ -328,6 +336,11 @@ object BackupJsonCodec {
                 val values = root.requiredArray("tagIds").values
                 if (values.size > 32) invalidOrganizationJson()
                 values.map { (it as? JsonString)?.value ?: invalidOrganizationJson() }
+            } else emptyList(),
+            relatedIds = if ("relatedIds" in root.fields) {
+                val ids = root.requiredArray("relatedIds").values
+                if (ids.size > 32) invalidOrganizationJson()
+                ids.map { (it as? JsonString)?.value ?: invalidOrganizationJson() }
             } else emptyList(),
             organizationMetadataPresent = "favorite" in root.fields && "tagIds" in root.fields,
 

@@ -47,13 +47,13 @@ class ManualAdjustmentMigrationTest {
                 execSQL("INSERT INTO library_pages(page_id,document_id,page_position,relative_path,content_type,source_category,rotation_degrees,filter_name,visual_revision,ocr_state_revision) VALUES ('page','document',0,'synthetic.jpg','image/jpeg','SCAN',90,'GRAYSCALE',3,2)")
             }
             helper.close()
-            val db=Room.databaseBuilder(context,LibraryDatabase::class.java,name).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10).build()
+            val db=Room.databaseBuilder(context,LibraryDatabase::class.java,name).addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10, org.synapseworks.pageharbor.library.paperwork.MIGRATION_10_11, org.synapseworks.pageharbor.reminder.document.MIGRATION_11_12).build()
             try {
                 val page=db.libraryDao().pages("document").single()
                 assertEquals(0,page.brightness);assertEquals(0,page.contrast)
                 assertEquals("page",page.pageId);assertEquals(90,page.rotationDegrees);assertEquals("GRAYSCALE",page.filterName)
                 assertEquals(3L,page.visualRevision);assertEquals(2L,page.ocrStateRevision)
-                db.openHelper.readableDatabase.query("PRAGMA user_version").use { assertTrue(it.moveToFirst());assertEquals(10,it.getInt(0));assertEquals("",page.annotations) }
+                db.openHelper.readableDatabase.query("PRAGMA user_version").use { assertTrue(it.moveToFirst());assertEquals(12,it.getInt(0));assertEquals("",page.annotations) }
             } finally { db.close() }
         } finally { helper.close();context.deleteDatabase(name) }
     }

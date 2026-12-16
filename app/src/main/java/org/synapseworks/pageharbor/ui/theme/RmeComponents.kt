@@ -33,6 +33,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
@@ -336,7 +341,13 @@ fun RmeModalBottomSheet(
 ) {
     val rmeColors = MaterialTheme.rmeColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // A sheet has a separate window. Keep its handle below the status bar and
+    // respect both windows' cutouts without adding the same inset twice.
+    val hostInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
     ModalBottomSheet(
+        contentWindowInsets = {
+            WindowInsets.safeDrawing.union(hostInsets)
+        },
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,

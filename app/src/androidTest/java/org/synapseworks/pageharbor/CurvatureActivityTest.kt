@@ -35,7 +35,7 @@ class CurvatureActivityTest {
     private fun click(tag:String)=compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
     private fun ready(){compose.waitUntil(60_000){model().state?.let{it.review!=null&&it.work==null}==true};assertFalse(model().state!!.failed)}
     private fun open(){
-        if(compose.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty())compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText("Page curvature").performScrollTo().assertIsDisplayed().performClick();ready()
     }
     private fun settled(){compose.waitUntil(30_000){model().state==null&&!session().hasActiveDocumentSessionLeases()}}

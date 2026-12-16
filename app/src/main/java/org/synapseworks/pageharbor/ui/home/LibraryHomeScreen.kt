@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextField
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +39,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,6 +72,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
@@ -102,6 +114,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -122,6 +135,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -130,11 +144,15 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -157,6 +175,7 @@ import org.synapseworks.pageharbor.library.LibraryError
 import org.synapseworks.pageharbor.library.LibraryFolder
 import org.synapseworks.pageharbor.library.LibraryOcrStatus
 import org.synapseworks.pageharbor.library.LibrarySearchMatch
+import org.synapseworks.pageharbor.library.literalLibraryEvidenceRange
 import org.synapseworks.pageharbor.library.LibrarySearchHit
 import org.synapseworks.pageharbor.library.LibrarySearchState
 import org.synapseworks.pageharbor.library.LibrarySortOrder
@@ -204,6 +223,7 @@ fun LibraryHomeScreen(
     onOpenText: () -> Unit = {},
     onOpenWorkflows: () -> Unit = {},
     onOpenRecycleBin: () -> Unit = {},
+    onOpenPacket: () -> Unit = {},
     onOpenOrganization: () -> Unit = {},
     onQueryChange: (String) -> Unit,
     onFolderSelected: (String?) -> Unit,
@@ -237,6 +257,8 @@ fun LibraryHomeScreen(
     onSuggestFeature: () -> Unit,
     onShareRme: () -> Unit,
     onOcrLanguage: () -> Unit = {},
+    draftRecoveryEnabled: Boolean? = null,
+    onToggleDraftRecovery: () -> Unit = {},
     onAppLock: () -> Unit,
     onMoveFromScanner: () -> Unit,
     onBackupRestore: () -> Unit,
@@ -245,6 +267,8 @@ fun LibraryHomeScreen(
     onTopLevelBackSequenceReset: () -> Unit,
     onTransientUiBusyChange: (Boolean) -> Unit = {},
     documentsDestinationRequestId: Long = 0L,
+    homeGrid: LazyGridState = rememberLazyGridState(),
+    documentGrid: LazyGridState = rememberLazyGridState(),
     selectedDestination: LibraryDestination = LibraryDestination.Home,
     onDestinationSelected: (LibraryDestination) -> Unit = {},
 ) {
@@ -338,11 +362,15 @@ fun LibraryHomeScreen(
         configuration.screenWidthDp < 400 && LocalDensity.current.fontScale >= 1.3f
     val showImportAction = destination == LibraryDestination.Home || destination == LibraryDestination.Documents
     val showScanAction = destination != LibraryDestination.More
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val showScanLabel = showImportAction && windowWidth >= 308.dp
+    val showButtonIcons = windowWidth >= 300.dp * LocalDensity.current.fontScale
     val scanAction: @Composable () -> Unit = {
         val rmeColors = MaterialTheme.rmeColors
         FloatingActionButton(
             modifier = Modifier
-                .size(PageHarborLayout.scanFabSize)
+                .then(if (showScanLabel) Modifier.heightIn(min = PageHarborLayout.scanFabSize)
+                    else Modifier.size(PageHarborLayout.scanFabSize))
                 .testTag("library-scan-fab")
                 .semantics {
                     if (!canStartScan) disabled()
@@ -360,12 +388,24 @@ fun LibraryHomeScreen(
             },
             onClick = { if (canStartScan) onManualScan() },
         ) {
-            Icon(
-                imageVector = Icons.Default.CameraAlt,
-                contentDescription = stringResource(R.string.scan_action),
-            )
+            val label = stringResource(R.string.scan_action)
+            if (showScanLabel) {
+                Row(
+                    Modifier.padding(horizontal = if (showButtonIcons) 24.dp else 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showButtonIcons) Icon(Icons.Default.CameraAlt, contentDescription = null)
+                    Text(
+                        label,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = label },
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            } else Icon(Icons.Default.CameraAlt, contentDescription = label)
         }
     }
+    FilingStatus {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -383,15 +423,23 @@ fun LibraryHomeScreen(
                 if (showImportAction || (showScanAction && constrainedScanLayout)) {
                     Row(
                         modifier = Modifier.fillMaxWidth().testTag("library-docked-scan-action")
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     ) {
                         if (showImportAction) {
-                            RmeSecondaryButton(onClick = onImportFiles, enabled = canStartScan) {
-                                Icon(Icons.Default.UploadFile, contentDescription = null)
-                                Spacer(Modifier.size(PageHarborSpacing.small))
-                                Text(stringResource(R.string.home_import_action))
+                            RmeSecondaryButton(
+                                onClick = onImportFiles,
+                                enabled = canStartScan,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                if (showButtonIcons) {
+                                    Icon(Icons.Default.UploadFile, contentDescription = null)
+                                    Spacer(Modifier.size(PageHarborSpacing.small))
+                                }
+                                Text(stringResource(if (hasActiveSession) R.string.editor_add_files
+                                    else R.string.home_import_action))
                             }
                         }
                         scanAction()
@@ -412,6 +460,7 @@ fun LibraryHomeScreen(
     ) { padding ->
         when (destination) {
             LibraryDestination.Home -> HomeDestination(
+                grid = homeGrid,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
                 uiState = libraryUiState,
                 working = working,
@@ -436,6 +485,8 @@ fun LibraryHomeScreen(
             )
 
             LibraryDestination.Documents -> DocumentsDestination(
+                grid = documentGrid,
+                onOpenPacket = onOpenPacket,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
                 uiState = libraryUiState,
                 selectedFolder = selectedFolder,
@@ -499,6 +550,7 @@ fun LibraryHomeScreen(
             )
 
             LibraryDestination.More -> MoreDestination(
+                scanForFiling = onManualScan,
                 resourcePacksEnabled = !working && !acquiring,
                 modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
                 hasLibraryDocuments = hasLibraryDocuments,
@@ -506,6 +558,8 @@ fun LibraryHomeScreen(
                 onSuggestFeature = onSuggestFeature,
                 onShareRme = onShareRme,
                 onOcrLanguage = onOcrLanguage,
+                draftRecoveryEnabled = draftRecoveryEnabled,
+                onToggleDraftRecovery = onToggleDraftRecovery,
                 onAppLock = onAppLock,
                 onMoveFromScanner = onMoveFromScanner,
                 onBackupRestore = onBackupRestore,
@@ -514,6 +568,7 @@ fun LibraryHomeScreen(
                 onAbout = onAbout,
             )
         }
+    }
     }
 
     toolPickerContext?.let { request ->
@@ -665,7 +720,9 @@ private fun LibraryTopAppBar(
         },
         actions = {
             if(destination==LibraryDestination.Home||destination==LibraryDestination.Documents){
-                RmeTextButton(onClick=onWorkflows,modifier=Modifier.testTag("open-workflows")){Text("Presets")}
+                RmeIconButton(onClick = onWorkflows, modifier = Modifier.testTag("open-workflows")) {
+                    Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.document_workflows_action))
+                }
                 RmeIconButton(onClick=onRecycle,enabled=organizationEnabled,modifier=Modifier.testTag("open-recycle")){
                     Icon(Icons.Default.Delete,contentDescription=stringResource(R.string.recycle_title))
                 }
@@ -748,6 +805,7 @@ private fun LibraryNavigationBar(
 
 @Composable
 private fun HomeDestination(
+    grid: LazyGridState,
     modifier: Modifier,
     uiState: LibraryUiState,
     working: Boolean,
@@ -780,11 +838,15 @@ private fun HomeDestination(
         } else {
             uiState.recentDocuments
         }
+        val app = LocalContext.current.applicationContext
+        val reminderCount by remember(app) { org.synapseworks.pageharbor.library.LibraryDatabase.get(app).documentReminders().count() }
+            .collectAsState(initial = 0)
         val displayedDocuments = recentDocuments.take(HOME_RECENT_DOCUMENT_LIMIT)
         val showActiveStatus = scannerSpikeState == ScannerSpikeState.Preparing ||
             hasActiveSession || importUiState is DocumentImportUiState.Processing
 
         LazyVerticalGrid(
+            state = grid,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .widthIn(max = PageHarborLayout.expandedContentMaxWidth)
@@ -808,6 +870,9 @@ private fun HomeDestination(
                     query = uiState.query,
                     onQueryChange = onQueryChange,
                 )
+            }
+            if (reminderCount > 0) item(key = "home-reminders", span = { GridItemSpan(maxLineSpan) }) {
+                HomeReminders(reminderCount)
             }
             if (showActiveStatus) {
                 item(key = "home-active-work", span = { GridItemSpan(maxLineSpan) }) {
@@ -848,6 +913,7 @@ private fun HomeDestination(
                         mergePosition = mergeSelection.indexOf(document.id).takeIf { it >= 0 },
                         enabled = !working,
                         onOpen = { onOpenDocument(document.id, null) },
+                        onOpenRelated = onOpenDocument,
                         onToggleMerge = { onToggleMerge(document) },
                         onRename = { onRenameDocument(document) },
                         onMove = { onMoveDocument(document) },
@@ -881,7 +947,7 @@ private fun HomeEmptyState() {
         Text(
             modifier = Modifier.semantics { heading() },
             text = stringResource(R.string.home_library_empty_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center,
         )
         if (!compact) {
@@ -900,12 +966,14 @@ private fun HomeEmptyState() {
 
 @Composable
 private fun DocumentsDestination(
+    grid: LazyGridState,
     modifier: Modifier,
     uiState: LibraryUiState,
     selectedFolder: LibraryFolder?,
     working: Boolean,
     thumbnailUri: (String?) -> Uri?,
     mergeSelection: List<String>,
+    onOpenPacket: () -> Unit = {},
     onOpenOrganization: () -> Unit = {},
     onQueryChange: (String) -> Unit,
     onFolderSelected: (String?) -> Unit,
@@ -961,6 +1029,7 @@ private fun DocumentsDestination(
                 }
             }
             LazyVerticalGrid(
+                state = grid,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -977,6 +1046,9 @@ private fun DocumentsDestination(
                 horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.large),
                 verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.large),
             ) {
+                item(key = "documents-packet", span = { GridItemSpan(maxLineSpan) }) {
+                    RmeSecondaryButton(enabled = !working, onClick = onOpenPacket) { Text("Document packet") }
+                }
                 item(key = "documents-search", span = { GridItemSpan(maxLineSpan) }) {
                     LibrarySearchField(
                         modifier = Modifier.fillMaxWidth(),
@@ -1030,6 +1102,7 @@ private fun DocumentsDestination(
                                 mergePosition = mergeSelection.indexOf(document.id).takeIf { it >= 0 },
                                 enabled = !working,
                                 onOpen = { onOpenDocument(document.id, null) },
+                                onOpenRelated = onOpenDocument,
                                 onToggleMerge = { onToggleMerge(document) },
                                 onRename = { onRenameDocument(document) },
                                 onMove = { onMoveDocument(document) },
@@ -1129,6 +1202,7 @@ private fun LazyGridScope.librarySearchResults(
                 ) { hit ->
                     LibrarySearchResultItem(
                         hit = hit,
+                        query = query,
                         matchingPageCount = pageMatchCounts[hit.documentId] ?: 0,
                         enabled = enabled,
                         onOpen = { onOpenDocument(hit.documentId, hit.pageId) },
@@ -1176,6 +1250,7 @@ private fun LazyGridScope.librarySearchResults(
 @Composable
 private fun LibrarySearchResultItem(
     hit: LibrarySearchHit,
+    query: String,
     matchingPageCount: Int,
     enabled: Boolean,
     onOpen: () -> Unit,
@@ -1230,8 +1305,16 @@ private fun LibrarySearchResultItem(
                 color = MaterialTheme.colorScheme.primary,
             )
             hit.snippet?.let { snippet ->
+                val evidence = remember(snippet, query) {
+                    buildAnnotatedString {
+                        append(snippet)
+                        literalLibraryEvidenceRange(snippet, query)?.let { range ->
+                            addStyle(SpanStyle(fontWeight = FontWeight.Bold), range.first, range.last + 1)
+                        }
+                    }
+                }
                 Text(
-                    text = snippet,
+                    text = evidence,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 3,
@@ -1712,23 +1795,21 @@ private fun ToolsDestination(
         val showActiveStatus = scannerSpikeState == ScannerSpikeState.Preparing ||
             hasActiveSession || importUiState is DocumentImportUiState.Processing
 
-        LazyVerticalGrid(
+        LazyColumn(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .widthIn(max = PageHarborLayout.expandedContentMaxWidth)
                 .fillMaxSize()
                 .testTag("tools-grid")
                 .padding(horizontal = horizontalPadding),
-            columns = GridCells.Fixed(columnCount),
             contentPadding = PaddingValues(
                 top = PageHarborSpacing.small,
                 bottom = PageHarborLayout.navigationContentBottomPadding,
             ),
-            horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
             verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
         ) {
             if (showActiveStatus) {
-                item(key = "tools-active-work", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "tools-active-work") {
                     ActiveWorkStatus(
                         scannerSpikeState = scannerSpikeState,
                         hasActiveSession = hasActiveSession,
@@ -1741,11 +1822,19 @@ private fun ToolsDestination(
             ToolGroup.entries.forEach { group ->
                 val groupedTools = tools.filter { it.group == group }
                 if (groupedTools.isNotEmpty()) {
-                    item(key = "tools-heading-${group.name}", span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "tools-heading-${group.name}") {
                         ToolSectionHeading(group.titleResource)
                     }
-                    items(groupedTools, key = { "tools-${it.key}" }) { tool ->
-                        ToolLauncherItem(tool)
+                    lazyListItems(groupedTools.chunked(columnCount), key = { "tools-${it.first().key}" }) { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
+                        ) {
+                            row.forEach { tool ->
+                                ToolLauncherItem(tool, Modifier.weight(1f).fillMaxHeight())
+                            }
+                            repeat(columnCount - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }
@@ -1755,6 +1844,7 @@ private fun ToolsDestination(
 
 @Composable
 private fun MoreDestination(
+    scanForFiling: () -> Unit,
     resourcePacksEnabled: Boolean,
     modifier: Modifier,
     hasLibraryDocuments: Boolean,
@@ -1762,6 +1852,8 @@ private fun MoreDestination(
     onSuggestFeature: () -> Unit,
     onShareRme: () -> Unit,
     onOcrLanguage: () -> Unit,
+    draftRecoveryEnabled: Boolean?,
+    onToggleDraftRecovery: () -> Unit,
     onAppLock: () -> Unit,
     onMoveFromScanner: () -> Unit,
     onBackupRestore: () -> Unit,
@@ -1770,6 +1862,36 @@ private fun MoreDestination(
     onAbout: () -> Unit,
 ) {
     val context = LocalContext.current
+    val offer = remember(context) { org.synapseworks.pageharbor.premium.foundingOffer(context) }
+    var offerOpen by remember { mutableStateOf(false) }
+    val supportAction = rememberSupportAction()
+    var syncInfo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (syncInfo) {
+        fun openSync(screen: String) {
+            val launch = if (org.synapseworks.pageharbor.SyncCompanion.trusted(context)) {
+                context.packageManager.getLaunchIntentForPackage(org.synapseworks.pageharbor.SyncCompanion.PACKAGE)
+            } else null
+            if (launch != null) {
+                try {
+                    launch.action = "org.synapseworks.rmesync.OPEN_SCREEN"
+                    launch.removeCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                    launch.flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    if (screen == "filing") launch.putExtra("org.synapseworks.rmesync.SOURCE_FOLDER", org.synapseworks.pageharbor.ScanSyncCopies.linkedFolder(context))
+                    context.startActivity(launch.putExtra("org.synapseworks.rmesync.SCREEN", screen))
+                    return
+                } catch (_: android.content.ActivityNotFoundException) {
+                    // Sync could have been removed since the package lookup.
+                } catch (_: SecurityException) {
+                    // The activity may no longer be accessible.
+                }
+            }
+            android.widget.Toast.makeText(context, PrivacyR.string.more_sync_missing, android.widget.Toast.LENGTH_LONG).show()
+        }
+        AutomaticFilingDialog(close = { syncInfo = false }, scan = { syncInfo = false; scanForFiling() }, openSync = ::openSync)
+    }
+    if (offerOpen && offer != null) {
+        org.synapseworks.pageharbor.premium.FoundingOfferSheet(offer) { offerOpen = false }
+    }
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -1785,6 +1907,8 @@ private fun MoreDestination(
                 ),
             verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.medium),
         ) {
+            (context.applicationContext as? org.synapseworks.pageharbor.premium.PremiumCatalogHost)?.CatalogAction()
+            if (offer != null) RmeSecondaryButton(onClick = { offerOpen = true }) { Text("Founding premium") }
             Text(
                 modifier = Modifier.semantics { heading() },
                 text = stringResource(R.string.more_data_backup_heading),
@@ -1825,6 +1949,17 @@ private fun MoreDestination(
             MoreActionGroup(
                 actions = listOf(
                     MoreAction(
+                        Icons.Default.Description,
+                        R.string.draft_setting_title,
+                        when (draftRecoveryEnabled) {
+                            true -> R.string.draft_setting_on
+                            false -> R.string.draft_setting_off
+                            null -> R.string.draft_other_window
+                        },
+                        onToggleDraftRecovery,
+                        enabled = draftRecoveryEnabled != null,
+                    ),
+                    MoreAction(
                         Icons.Default.TextFields,
                         R.string.ocr_language_title,
                         R.string.ocr_language_more_description,
@@ -1860,13 +1995,14 @@ private fun MoreDestination(
                 style = MaterialTheme.typography.titleMedium,
             )
             MoreActionGroup(
-                actions = listOf(
+                actions = listOfNotNull(
                     MoreAction(
                         Icons.Default.Lightbulb,
                         R.string.more_suggest_title,
                         R.string.more_suggest_description,
                         onSuggestFeature,
                     ),
+                    supportAction,
                     MoreAction(
                         Icons.Default.Star,
                         R.string.more_rate_title,
@@ -1884,6 +2020,12 @@ private fun MoreDestination(
                         R.string.home_privacy_action,
                         R.string.more_privacy_description,
                         onPrivacyInfo,
+                    ),
+                    MoreAction(
+                        Icons.Default.Devices,
+                        PrivacyR.string.more_sync_title,
+                        PrivacyR.string.more_sync_description,
+                        { syncInfo = true },
                     ),
                     MoreAction(
                         Icons.Default.Info,
@@ -1949,7 +2091,7 @@ private fun MoreActionGroup(actions: List<MoreAction>) {
     }
 }
 
-private data class MoreAction(
+internal data class MoreAction(
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val titleResource: Int,
     val descriptionResource: Int,
@@ -1969,13 +2111,13 @@ private fun ToolSectionHeading(titleResource: Int) {
 }
 
 @Composable
-private fun ToolLauncherItem(tool: ToolLauncherItemModel) {
+private fun ToolLauncherItem(tool: ToolLauncherItemModel, modifier: Modifier) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val rmeColors = MaterialTheme.rmeColors
     val tag = tool.testTag?.let { Modifier.testTag(it) } ?: Modifier
     Surface(
-        modifier = tag
+        modifier = modifier.then(tag)
             .fillMaxWidth()
             .heightIn(min = PageHarborLayout.toolTileMinimumHeight)
             .clickable(
@@ -2512,6 +2654,7 @@ private fun LibraryDocumentItem(
     mergePosition: Int?,
     enabled: Boolean,
     onOpen: () -> Unit,
+    onOpenRelated: (String, String?) -> Unit,
     onToggleMerge: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
@@ -2560,6 +2703,7 @@ private fun LibraryDocumentItem(
                     formattedDate = formattedDate,
                     mergePosition = mergePosition,
                     enabled = enabled,
+                    onOpenRelated = onOpenRelated,
                     onToggleMerge = onToggleMerge,
                     onRename = onRename,
                     onMove = onMove,
@@ -2585,6 +2729,7 @@ private fun LibraryDocumentItem(
                     formattedDate = formattedDate,
                     mergePosition = mergePosition,
                     enabled = enabled,
+                    onOpenRelated = onOpenRelated,
                     onToggleMerge = onToggleMerge,
                     onRename = onRename,
                     onMove = onMove,
@@ -2601,6 +2746,7 @@ private fun DocumentDetails(
     formattedDate: String,
     mergePosition: Int?,
     enabled: Boolean,
+    onOpenRelated: (String, String?) -> Unit,
     onToggleMerge: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
@@ -2655,13 +2801,18 @@ private fun DocumentDetails(
             }
             DocumentOverflowMenu(
                 documentTitle = document.title,
+                documentId = document.id,
                 mergePosition = mergePosition,
                 enabled = enabled,
-                onToggleMerge = onToggleMerge,
+                onOpenRelated = onOpenRelated,
+                    onToggleMerge = onToggleMerge,
                 onRename = onRename,
                 onMove = onMove,
                 onDelete = onDelete,
             )
+        }
+        LocalFiling.current.documents[document.id]?.let { label ->
+            Text(label, style = MaterialTheme.typography.bodySmall, color = secondaryContentColor)
         }
         Text(
             text = pluralStringResource(
@@ -2717,15 +2868,25 @@ private fun DocumentDetails(
 
 @Composable
 private fun DocumentOverflowMenu(
+    documentId: String,
     documentTitle: String,
     mergePosition: Int?,
     enabled: Boolean,
+    onOpenRelated: (String, String?) -> Unit,
     onToggleMerge: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var handoff by remember(documentId) { mutableStateOf(false) }
+    var related by remember(documentId) { mutableStateOf(false) }
+    var reminders by remember(documentId) { mutableStateOf(false) }
+    if (reminders) DocumentRemindersDialog(documentId, documentTitle) { reminders = false }
+    if (related) RelatedPaperworkDialog(documentId, documentTitle, onOpenRelated) { related = false }
+    if (handoff && android.os.Build.VERSION.SDK_INT >= 29) {
+        org.synapseworks.pageharbor.handoff.DesktopHandoffDialog(documentId) { handoff = false }
+    }
     val selectionAction = if (mergePosition == null) {
         stringResource(R.string.library_add_to_merge)
     } else {
@@ -2739,6 +2900,20 @@ private fun DocumentOverflowMenu(
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Document reminders") }, onClick = {
+                expanded = false
+                reminders = true
+            })
+            DropdownMenuItem(text = { Text("Related paperwork") }, onClick = {
+                expanded = false
+                related = true
+            })
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                DropdownMenuItem(text = { Text("Save desktop snapshot…") }, onClick = {
+                    expanded = false
+                    handoff = true
+                })
+            }
             DropdownMenuItem(
                 modifier = Modifier.semantics { contentDescription = selectionAction },
                 text = {
@@ -2780,7 +2955,7 @@ private fun DocumentOverflowMenu(
 }
 
 @Composable
-private fun LibraryThumbnail(modifier: Modifier, uri: Uri?, title: String) {
+internal fun LibraryThumbnail(modifier: Modifier, uri: Uri?, title: String) {
     val resolver = LocalContext.current.contentResolver
     val currentUri by rememberUpdatedState(uri)
     var viewport by remember { mutableStateOf(IntSize.Zero) }

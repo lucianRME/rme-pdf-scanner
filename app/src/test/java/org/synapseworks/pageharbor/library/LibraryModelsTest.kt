@@ -55,6 +55,19 @@ class LibraryModelsTest {
     }
 
     @Test
+    fun evidencePreservesSourceAndHighlightsLiteralWording() {
+        val mixed = "opened — PEN quantity"
+        assertEquals("PEN", mixed.substring(requireNotNull(literalLibraryEvidenceRange(mixed, "pen"))))
+        val cjk = "紙面𠮷野家の請求書合計"
+        assertEquals("請求書", cjk.substring(requireNotNull(literalLibraryEvidenceRange(cjk, "請求書"))))
+        assertEquals("請求書", "請求書".librarySnippetAnchor())
+        assertEquals("", "receipt".librarySnippetAnchor())
+        assertNull(literalLibraryEvidenceRange("opened", "pen"))
+        assertNull(literalLibraryEvidenceRange("machine for washing", "washing machine"))
+        assertNull(literalLibraryEvidenceRange("anything", ""))
+    }
+
+    @Test
     fun namesCollapseWhitespaceAndRespectStorageBounds() {
         assertEquals("Quarterly report", normalizeLibraryTitle("  Quarterly   report  "))
         assertEquals("Client files", normalizeFolderName(" Client\nfiles "))

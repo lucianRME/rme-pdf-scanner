@@ -10,7 +10,7 @@ import org.synapseworks.pageharbor.image.renderDisplayBitmap
 import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,7 +31,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -180,6 +181,7 @@ private fun LoadingContent() {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ChooseLimitContent(
     state: TargetSizeWorkflowState.ChooseLimit,
@@ -210,10 +212,9 @@ private fun ChooseLimitContent(
             text = stringResource(R.string.fit_limit_maximum_heading),
             style = MaterialTheme.typography.titleMedium,
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.extraSmall),
             horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
         ) {
             TargetSizePreset.entries.forEach { preset ->
@@ -424,45 +425,21 @@ private fun PreparedDetails(
     val reduction = reductionPercent(source, result)
     val saving = state.saveStatus == TargetSizeSaveStatus.Saving
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.medium)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            Column(
-                modifier = Modifier.padding(PageHarborSpacing.medium),
-                verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
-            ) {
-                MetricRow(
-                    stringResource(R.string.fit_limit_target),
-                    formatTargetSize(state.requestedTargetBytes),
-                )
-                MetricRow(stringResource(R.string.fit_limit_result), formatDecimalBytes(result))
-                if (source != null) {
-                    MetricRow(
-                        stringResource(R.string.fit_limit_reduction),
-                        stringResource(
-                            R.string.fit_limit_reduction_value,
-                            formatDecimalBytes(source),
-                            formatDecimalBytes(result),
-                        ),
-                    )
-                }
-                reduction?.let {
-                    Text(
-                        stringResource(R.string.fit_limit_percent_smaller, it),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                MetricRow(
-                    stringResource(R.string.fit_limit_pages_label),
-                    state.prepared.pageCount.toString(),
-                )
-                MetricRow(
-                    stringResource(R.string.fit_limit_status),
-                    stringResource(R.string.fit_limit_ready_to_save),
-                )
-            }
+        MetricRow(
+            stringResource(R.string.fit_limit_target),
+            formatTargetSize(state.requestedTargetBytes),
+        )
+        MetricRow(
+            stringResource(R.string.fit_limit_result),
+            if (source != null) stringResource(
+                R.string.fit_limit_reduction_value, formatDecimalBytes(source), formatDecimalBytes(result),
+            ) else formatDecimalBytes(result),
+        )
+        reduction?.let {
+            Text(
+                stringResource(R.string.fit_limit_percent_smaller, it),
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
         if (state.reusedOriginalQuality) {
             FitNotice(
@@ -498,7 +475,7 @@ private fun PreparedDetails(
                 onClick = onSave,
             ) {
                 Icon(Icons.Default.Save, contentDescription = null)
-                Text(stringResource(R.string.fit_limit_save))
+                Text(stringResource(R.string.document_export_pdf))
             }
             RmeSecondaryButton(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
@@ -506,7 +483,7 @@ private fun PreparedDetails(
                 onClick = onShare,
             ) {
                 Icon(Icons.Default.Share, contentDescription = null)
-                Text(stringResource(R.string.fit_limit_share))
+                Text(stringResource(R.string.pdf_share_action))
             }
         }
         RmeTextButton(
@@ -692,7 +669,7 @@ private fun PreparedPdfPreview(prepared: TargetSizePreparedPdf, modifier: Modifi
                 onClick = { pageIndex-- },
             ) {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
+                    Icons.AutoMirrored.Filled.NavigateBefore,
                     contentDescription = stringResource(R.string.fit_limit_previous_page),
                 )
             }
@@ -703,7 +680,7 @@ private fun PreparedPdfPreview(prepared: TargetSizePreparedPdf, modifier: Modifi
                 onClick = { pageIndex++ },
             ) {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowForward,
+                    Icons.AutoMirrored.Filled.NavigateNext,
                     contentDescription = stringResource(R.string.fit_limit_next_page),
                 )
             }
@@ -711,7 +688,7 @@ private fun PreparedPdfPreview(prepared: TargetSizePreparedPdf, modifier: Modifi
     }
 }
 
-private fun renderPreparedPage(file: File, pageIndex: Int): android.graphics.Bitmap? = try {
+internal fun renderPreparedPage(file: File, pageIndex: Int): android.graphics.Bitmap? = try {
     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
         PdfRenderer(descriptor).use { renderer ->
             if (pageIndex !in 0 until renderer.pageCount) return null

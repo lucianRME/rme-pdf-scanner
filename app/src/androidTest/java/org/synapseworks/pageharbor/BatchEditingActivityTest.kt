@@ -58,7 +58,7 @@ class BatchEditingActivityTest {
         }
     }
     private fun open() {
-        if(compose.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty())compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText("Edit selected pages").performScrollTo().assertIsDisplayed().performClick()
     }
     private fun click(tag:String)=compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()

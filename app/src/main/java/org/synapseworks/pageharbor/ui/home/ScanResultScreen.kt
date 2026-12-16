@@ -14,16 +14,25 @@ import org.synapseworks.pageharbor.image.creaseStainAmount
 import org.synapseworks.pageharbor.image.moireAmount
 import org.synapseworks.pageharbor.document.batch.SelectedPageBatchEditor
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Compare
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +58,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Redo
@@ -82,8 +93,6 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -107,7 +116,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -120,6 +128,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import org.synapseworks.pageharbor.MAX_DOCUMENT_PAGES
 import org.synapseworks.pageharbor.R
 import org.synapseworks.pageharbor.document.PageExportState
@@ -163,7 +172,8 @@ fun ScanResultScreen(
     searchablePdfSaveState: SearchablePdfSaveState,
     documentPages: List<DocumentPage>,
     libraryDocument: LibraryDocumentReference?,
-    openedPageRequestId: Long,
+    selectedPageId: Long?,
+    onSelectPage: (Long?) -> Unit,
     openedPagePersistentId: String?,
     pageToolsRequestId: Long = 0L,
     libraryFolders: List<LibraryFolder>,
@@ -213,13 +223,15 @@ fun ScanResultScreen(
     onSavePdf: () -> Unit,
     onSaveSearchablePdf: () -> Unit,
     onSharePdf: () -> Unit,
+    onShareWithSync: (() -> Unit)? = null,
     onFitUploadLimit: () -> Unit = {},
     onShareSafeCopy: () -> Unit = {},
+    onSearchRedact: () -> Unit = {},
     onPasswordPdfExport: () -> Unit = {},
     onLocalPdfTools: () -> Unit = {},
     onExportPages: () -> Unit,
-    onRecognizeText: () -> Unit,
-    onViewRecognizedText: () -> Unit,
+    onRecognizeText: (Int) -> Unit,
+    onViewRecognizedText: (Int) -> Unit,
     onManualScan: () -> Unit = {},
     onImportFiles: () -> Unit,
     onCancelImport: () -> Unit,
@@ -233,8 +245,6 @@ fun ScanResultScreen(
         }
         if(draft!=null)AnnotationEditorDialog(editor,onAnnotationsApply)
     }
-    var selectedPageId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var handledOpenPageRequestId by rememberSaveable { mutableStateOf<Long?>(null) }
     var handledPageToolsRequestId by rememberSaveable { mutableStateOf(0L) }
     var showLibrarySaveDialog by rememberSaveable { mutableStateOf(false) }
     var showPageToolsDialog by rememberSaveable { mutableStateOf(false) }
@@ -265,14 +275,11 @@ fun ScanResultScreen(
     var shadowOwner by rememberSaveable { mutableStateOf<String?>(null) }
     var shadowInitial by rememberSaveable { mutableStateOf<String?>(null) }
     var editPanel by rememberSaveable { mutableStateOf(DocumentEditPanel.None) }
-    LaunchedEffect(documentPages, openedPageRequestId) {
-        if (handledOpenPageRequestId != openedPageRequestId) {
-            selectedPageId = openedPagePersistentId?.let { stableId ->
-                documentPages.firstOrNull { page -> page.persistentId == stableId }?.id?.value
-            } ?: documentPages.firstOrNull()?.id?.value
-            handledOpenPageRequestId = openedPageRequestId
-        } else if (documentPages.none { it.id.value == selectedPageId }) {
-            selectedPageId = documentPages.firstOrNull()?.id?.value
+    LaunchedEffect(documentPages, selectedPageId) {
+        if (documentPages.none { it.id.value == selectedPageId }) {
+            val requested = openedPagePersistentId?.takeIf { selectedPageId == null }
+            val page = requested?.let { id -> documentPages.firstOrNull { it.persistentId == id } }
+            onSelectPage((page ?: documentPages.firstOrNull())?.id?.value)
         }
     }
     LaunchedEffect(pageToolsRequestId, libraryDocument?.documentId) {
@@ -281,7 +288,10 @@ fun ScanResultScreen(
             handledPageToolsRequestId = pageToolsRequestId
         }
     }
-    val selectedPageIndex = documentPages.indexOfFirst { it.id.value == selectedPageId }
+    val selectedPageIndex = documentPages.indexOfFirst {
+        if (selectedPageId == null && openedPagePersistentId != null) it.persistentId == openedPagePersistentId
+        else it.id.value == selectedPageId
+    }
         .takeIf { it >= 0 } ?: 0
     val selectedPage = documentPages.getOrNull(selectedPageIndex)
     val openMoire: (DocumentFilter?) -> Unit = { preset ->
@@ -453,12 +463,48 @@ fun ScanResultScreen(
         )
     }
 
+    val window = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val compactLandscape = with(density) {
+        window.height.toDp() < 460.dp && window.width.toDp() >= 540.dp && selectedPage != null
+    }
+    val tightTitle = with(density) { window.width.toDp() < 260.dp + 100.dp * fontScale }
+    val pageControls: @Composable () -> Unit = {
+        if (selectedPage != null) {
+            PageNavigator(
+                selectedPageIndex = selectedPageIndex,
+                pageCount = documentPages.size,
+                onSelectedPageChange = { onSelectPage(documentPages[it].id.value) },
+                enabled = layoutActionsEnabled,
+                canRecognize = !ocrRecognizing && !importing && !libraryWorking,
+                onRotate = { onPageRotate(selectedPage.id.value) },
+                onCrop = if (selectedPage.supportsImportCrop()) {
+                    { onImportCrop(selectedPageIndex) }
+                } else null,
+                onEnhance = { comparingSource = false; enhanceOpen = true },
+                comparing = comparingSource,
+                onCompare = if (selectedPage.filter != DocumentFilter.ORIGINAL ||
+                    selectedPage.adjustments != ManualImageAdjustments()
+                ) {
+                    { comparingSource = !comparingSource }
+                } else null,
+                onOcr = {
+                    if (libraryDocument != null || ocrUiState is OcrUiState.Success) {
+                        onViewRecognizedText(selectedPageIndex)
+                    } else {
+                        onRecognizeText(selectedPageIndex)
+                    }
+                },
+            )
+        }
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                expandedHeight = if (compactLandscape) 48.dp else 64.dp,
                 title = {
-                    Text(
+                    if (compactLandscape) pageControls() else Text(
                         modifier = Modifier.semantics { heading() },
                         text = libraryDocument?.title
                             ?: stringResource(R.string.document_result_title),
@@ -480,30 +526,37 @@ fun ScanResultScreen(
                             Icon(Icons.Default.Fullscreen, stringResource(R.string.document_full_preview))
                         }
                     }
-                    RmeIconButton(
-                        onClick = onDocumentUndo,
-                        enabled = available && historyState.canUndo,
-                        modifier = Modifier.testTag("history-undo"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Undo,
-                            contentDescription = historyState.undoAction?.let {
-                                stringResource(R.string.history_undo, historyActionLabel(it))
-                            } ?: stringResource(R.string.document_undo),
-                        )
+                    if (!tightTitle || historyState.canUndo || historyState.canRedo) {
+                        RmeIconButton(
+                            onClick = onDocumentUndo,
+                            enabled = available && historyState.canUndo,
+                            modifier = Modifier.testTag("history-undo"),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = historyState.undoAction?.let {
+                                    stringResource(R.string.history_undo, historyActionLabel(it))
+                                } ?: stringResource(R.string.document_undo),
+                            )
+                        }
+                        RmeIconButton(
+                            onClick = onDocumentRedo,
+                            enabled = available && historyState.canRedo,
+                            modifier = Modifier.testTag("history-redo"),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Redo,
+                                contentDescription = historyState.redoAction?.let {
+                                    stringResource(R.string.history_redo, historyActionLabel(it))
+                                } ?: stringResource(R.string.document_redo),
+                            )
+                        }
                     }
                     RmeIconButton(
-                        onClick = onDocumentRedo,
-                        enabled = available && historyState.canRedo,
-                        modifier = Modifier.testTag("history-redo"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Redo,
-                            contentDescription = historyState.redoAction?.let {
-                                stringResource(R.string.history_redo, historyActionLabel(it))
-                            } ?: stringResource(R.string.document_redo),
-                        )
-                    }
+                        enabled = hasProcessablePages && shareEnabled,
+                        onClick = onSharePdf,
+                        modifier = Modifier.testTag("document-share-pdf"),
+                    ) { Icon(Icons.Default.Share, stringResource(R.string.pdf_share_action)) }
                 },
                 navigationIcon = {
                     RmeIconButton(onClick = onBack) {
@@ -516,28 +569,25 @@ fun ScanResultScreen(
             )
         },
         bottomBar = {
-            DocumentBottomBar(
-                librarySaveLabel = librarySaveLabel,
-                canSaveToLibrary = hasProcessablePages && reviewActionsEnabled,
-                canExportPdf = hasProcessablePages && sessionActionsEnabled && !saving,
-                canAddPages = sessionActionsEnabled,
-                canEdit = selectedPage != null && sessionActionsEnabled,
-                canRecognize = hasProcessablePages && !ocrRecognizing && !importing && !libraryWorking,
-                canShare = hasProcessablePages && shareEnabled,
-                onShare = onSharePdf,
-                onSaveToLibrary = { showLibrarySaveDialog = true },
-                onExportPdf = onSavePdf,
-                onAdd = { activeSheet = DocumentSheet.Add },
-                onEdit = { editPanel = DocumentEditPanel.Tools },
-                onOcr = {
-                    if (libraryDocument != null || ocrUiState is OcrUiState.Success) {
-                        onViewRecognizedText()
-                    } else {
-                        onRecognizeText()
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!compactLandscape) {
+                    Box(Modifier.windowInsetsPadding(BottomAppBarDefaults.windowInsets.only(WindowInsetsSides.Horizontal))) {
+                        pageControls()
                     }
-                },
-                onMore = { activeSheet = DocumentSheet.More },
-            )
+                }
+                DocumentBottomBar(
+                    librarySaveLabel = librarySaveLabel,
+                    canSaveToLibrary = hasProcessablePages && reviewActionsEnabled,
+                    canExportPdf = hasProcessablePages && sessionActionsEnabled && !saving,
+                    canAddPages = reviewActionsEnabled,
+                    canEdit = selectedPage != null && reviewActionsEnabled,
+                    onSaveToLibrary = { showLibrarySaveDialog = true },
+                    onExportPdf = onSavePdf,
+                    onAdd = { activeSheet = DocumentSheet.Add },
+                    onEdit = { editPanel = DocumentEditPanel.Tools },
+                    onMore = { activeSheet = DocumentSheet.More },
+                )
+            }
         },
     ) { padding ->
         BoxWithConstraints(
@@ -548,20 +598,16 @@ fun ScanResultScreen(
             val operationVisible =
                 libraryWorking || saving || savingSearchablePdf || sharing || exporting ||
                     ocrRecognizing || importUiState is DocumentImportUiState.Processing
-            val previewHeightFraction = if (operationVisible) 0.48f else 0.76f
-            val previewMinHeight = minOf(
-                PageHarborLayout.editorDocumentPreviewMinHeight,
-                (maxHeight * 0.5f).coerceAtLeast(72.dp),
-            )
-            val availablePreviewHeight = minOf(maxHeight * previewHeightFraction, maxHeight - 104.dp)
-                .coerceAtLeast(previewMinHeight)
+            // The page toolbar lives outside the scrollable preview. Keep its viewport
+            // stable during progress updates so an export doesn't trigger a second decode.
             val previewMaxHeight = minOf(
                 PageHarborLayout.editorDocumentPreviewMaxHeight,
-                availablePreviewHeight,
+                (maxHeight - PageHarborSpacing.small * 2).coerceAtLeast(48.dp),
             )
+            val previewMinHeight = minOf(PageHarborLayout.editorDocumentPreviewMinHeight, previewMaxHeight)
             Column(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(Alignment.Center)
                     .widthIn(max = PageHarborLayout.expandedContentMaxWidth)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
@@ -571,6 +617,26 @@ fun ScanResultScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
             ) {
+                DocumentHistoryStatus(historyState, compact = true)
+                if (operationVisible) {
+                    OperationStatus(
+                        pdfSaveState = pdfSaveState,
+                        searchablePdfSaveState = searchablePdfSaveState,
+                        sharing = sharing,
+                        pageExportState = pageExportState,
+                        ocrUiState = ocrUiState,
+                        importUiState = importUiState,
+                        libraryWorking = libraryWorking,
+                        onCancelImport = onCancelImport,
+                    )
+                }
+                libraryDocument?.documentId?.let { id ->
+                    FilingStatus {
+                        LocalFiling.current.documents[id]?.let { delivery ->
+                            Text(delivery, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 if (dimPage && !fullPreview) {
                     Surface(
                         color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -602,64 +668,11 @@ fun ScanResultScreen(
                     pageCount = displayedPageCount,
                 )
 
-                if (selectedPage != null) {
-                    val canCompare = selectedPage.filter != DocumentFilter.ORIGINAL ||
-                        selectedPage.adjustments != ManualImageAdjustments()
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.extraSmall, Alignment.CenterHorizontally),
-                    ) {
-                        if (selectedPage.supportsImportCrop()) {
-                            RmeTextButton(
-                                onClick = { onImportCrop(selectedPageIndex) },
-                                enabled = layoutActionsEnabled,
-                                modifier = Modifier.weight(1f).testTag("document-crop"),
-                            ) { Text(stringResource(R.string.document_quick_crop), textAlign = TextAlign.Center) }
-                        }
-                        RmeTextButton(
-                            onClick = { comparingSource = false; enhanceOpen = true },
-                            enabled = layoutActionsEnabled,
-                            modifier = Modifier.weight(1f).testTag("document-quick-enhance"),
-                        ) { Text(stringResource(R.string.filter_enhance), textAlign = TextAlign.Center) }
-                        if (canCompare) {
-                            RmeTextButton(
-                                onClick = { comparingSource = !comparingSource },
-                                enabled = layoutActionsEnabled,
-                                modifier = Modifier.weight(1f).testTag("document-compare-enhancement"),
-                            ) {
-                                Text(stringResource(
-                                    if (comparingSource) R.string.document_compare_edited else R.string.document_compare,
-                                ), textAlign = TextAlign.Center)
-                            }
-                        }
-                    }
-                    if (comparingSource) {
-                        Text(
-                            stringResource(R.string.document_compare_before),
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-                }
-                PageNavigator(
-                    selectedPageIndex = selectedPageIndex,
-                    pageCount = documentPages.size,
-                    onSelectedPageChange = { index ->
-                        selectedPageId = documentPages[index].id.value
-                    },
-                )
-
-                DocumentHistoryStatus(historyState, compact = true)
-                if (operationVisible) {
-                    OperationStatus(
-                        pdfSaveState = pdfSaveState,
-                        searchablePdfSaveState = searchablePdfSaveState,
-                        sharing = sharing,
-                        pageExportState = pageExportState,
-                        ocrUiState = ocrUiState,
-                        importUiState = importUiState,
-                        libraryWorking = libraryWorking,
-                        onCancelImport = onCancelImport,
+                if (comparingSource) {
+                    Text(
+                        stringResource(R.string.document_compare_before),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
@@ -768,7 +781,6 @@ fun ScanResultScreen(
 
         DocumentSheet.More -> DocumentMoreSheet(
             hasPages = hasProcessablePages,
-            librarySaveEnabled = reviewActionsEnabled,
             shareEnabled = shareEnabled,
             pdfExportEnabled = sessionActionsEnabled && !saving,
             searchablePdfEnabled = sessionActionsEnabled && !savingSearchablePdf,
@@ -777,10 +789,6 @@ fun ScanResultScreen(
             libraryDocument = libraryDocument,
             ocrAvailable = libraryDocument != null || ocrUiState is OcrUiState.Success,
             onDismiss = { activeSheet = null },
-            onSaveToLibrary = {
-                activeSheet = null
-                showLibrarySaveDialog = true
-            },
             onOpenPptx = { activeSheet = null;onOpenPptx() },
             onOpenIntegrity = { activeSheet = null;onOpenIntegrity() },
             onOpenPhoto = { activeSheet = null;onOpenPhoto(selectedPageIndex) },
@@ -788,13 +796,8 @@ fun ScanResultScreen(
             onOpenTranslation = { activeSheet = null;onOpenTranslation() },
             onOpenDocx = { activeSheet = null;onOpenDocx() },
             onOpenWorkflows = { activeSheet = null;onOpenWorkflows() },
-            onSavePdf = {
-                activeSheet = null
-                onSavePdf()
-            },
-            onSharePdf = {
-                activeSheet = null
-                onSharePdf()
+            onShareWithSync = onShareWithSync?.let { send ->
+                { activeSheet = null; send() }
             },
             onSaveSearchablePdf = {
                 activeSheet = null
@@ -803,6 +806,10 @@ fun ScanResultScreen(
             onFitUploadLimit = {
                 activeSheet = null
                 onFitUploadLimit()
+            },
+            onSearchRedact = {
+                activeSheet = null
+                onSearchRedact()
             },
             onShareSafeCopy = {
                 activeSheet = null
@@ -826,7 +833,7 @@ fun ScanResultScreen(
             },
             onViewRecognizedText = {
                 activeSheet = null
-                onViewRecognizedText()
+                onViewRecognizedText(selectedPageIndex)
             },
             onRename = {
                 activeSheet = null
@@ -946,113 +953,77 @@ private fun DocumentBottomBar(
     canExportPdf: Boolean,
     canAddPages: Boolean,
     canEdit: Boolean,
-    canRecognize: Boolean,
-    canShare: Boolean,
-    onShare: () -> Unit,
     onSaveToLibrary: () -> Unit,
     onExportPdf: () -> Unit,
     onAdd: () -> Unit,
     onEdit: () -> Unit,
-    onOcr: () -> Unit,
     onMore: () -> Unit,
 ) {
-    val rmeColors = MaterialTheme.rmeColors
-    Surface(
-        modifier = Modifier.drawBehind {
-            drawLine(
-                color = rmeColors.divider,
-                start = androidx.compose.ui.geometry.Offset.Zero,
-                end = androidx.compose.ui.geometry.Offset(size.width, 0f),
-                strokeWidth = 1.dp.toPx(),
-            )
-        },
-        tonalElevation = 3.dp,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(BottomAppBarDefaults.windowInsets)
-                .padding(horizontal = PageHarborSpacing.medium, vertical = PageHarborSpacing.extraSmall),
-            horizontalAlignment = Alignment.CenterHorizontally,
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().windowInsetsPadding(BottomAppBarDefaults.windowInsets)
+                // Leave 316 dp for all five targets on a 320 dp phone.
+                .padding(horizontal = 2.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            BoxWithConstraints(
-                modifier = Modifier.widthIn(max = PageHarborLayout.readingContentMaxWidth).fillMaxWidth(),
-            ) {
-                val showActionIcons = maxWidth >= 360.dp * LocalDensity.current.fontScale
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
-                ) {
-                    RmePrimaryButton(
-                        modifier = Modifier.weight(1f).fillMaxHeight().testTag("document-save-library"),
-                        enabled = canSaveToLibrary,
-                        onClick = onSaveToLibrary,
-                    ) {
-                        if (showActionIcons) {
-                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(stringResource(librarySaveLabel), textAlign = TextAlign.Center)
-                    }
-                    RmeSecondaryButton(
-                        modifier = Modifier.weight(1f).fillMaxHeight().testTag("document-export-pdf"),
-                        enabled = canExportPdf,
-                        onClick = onExportPdf,
-                    ) {
-                        if (showActionIcons) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(stringResource(R.string.document_export_pdf), textAlign = TextAlign.Center)
-                    }
-                }
-            }
+            val scale = LocalDensity.current.fontScale
+            val showLabels = maxWidth >= 320.dp * scale
+            val fullSaveLabel = maxWidth >= 310.dp * scale
+            val save = stringResource(librarySaveLabel)
+            val barWidth = maxWidth.coerceIn(316.dp, PageHarborLayout.readingContentMaxWidth)
             Row(
-                modifier = Modifier.widthIn(max = PageHarborLayout.readingContentMaxWidth).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.extraSmall),
+                Modifier.horizontalScroll(rememberScrollState()).width(barWidth),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                listOf(
-                    DocumentBarAction(Icons.Default.Add, R.string.document_action_add, canAddPages, onAdd),
-                    DocumentBarAction(Icons.Default.Edit, R.string.document_action_edit, canEdit, onEdit),
-                    DocumentBarAction(Icons.Default.TextFields, R.string.document_action_ocr, canRecognize, onOcr),
-                    DocumentBarAction(Icons.Default.Share, R.string.document_action_share, canShare, onShare),
-                    DocumentBarAction(Icons.Default.MoreHoriz, R.string.document_action_more, true, onMore),
-                ).forEach { action ->
-                    val label = stringResource(action.labelResource)
-                    val accessibleLabel = if (action.labelResource == R.string.document_action_share) {
-                        stringResource(R.string.document_share_copy)
+                EditorAction(Icons.Default.Add, R.string.document_action_add, showLabels, canAddPages,
+                    onAdd, Modifier.weight(1f).testTag("document-add"))
+                EditorAction(Icons.Default.Edit, R.string.document_action_edit, showLabels, canEdit,
+                    onEdit, Modifier.weight(1f).testTag("document-edit"))
+                RmePrimaryButton(
+                    modifier = Modifier.weight(2.1f).heightIn(min = 48.dp).testTag("document-save-library"),
+                    enabled = canSaveToLibrary,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                    onClick = onSaveToLibrary,
+                ) {
+                    if (fullSaveLabel) {
+                        Text(save, textAlign = TextAlign.Center)
                     } else {
-                        label
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 56.dp)
-                            .semantics { contentDescription = accessibleLabel }
-                            .clickable(enabled = action.enabled, role = Role.Button, onClick = action.onClick)
-                            .padding(vertical = PageHarborSpacing.extraSmall),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            modifier = Modifier.size(24.dp),
-                            imageVector = action.icon,
-                            contentDescription = null,
-                            tint = if (action.enabled) rmeColors.iconSecondary else rmeColors.iconDisabled,
-                        )
                         Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
+                            stringResource(R.string.editor_save_short),
+                            Modifier.clearAndSetSemantics { contentDescription = save },
                             textAlign = TextAlign.Center,
-                            color = if (action.enabled) MaterialTheme.colorScheme.onSurface else rmeColors.textDisabled,
                         )
                     }
                 }
+                EditorAction(Icons.Default.PictureAsPdf, R.string.document_export_pdf, showLabels, canExportPdf,
+                    onExportPdf, Modifier.weight(1.45f).testTag("document-export-pdf"))
+                EditorAction(Icons.Default.MoreHoriz, R.string.document_action_more, showLabels, true,
+                    onMore, Modifier.weight(1f).testTag("document-more"))
             }
         }
+    }
+}
+
+@Composable
+private fun EditorAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    labelResource: Int,
+    showLabels: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val label = stringResource(labelResource)
+    val color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.rmeColors.textDisabled
+    Column(
+        modifier = modifier.heightIn(min = 48.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, if (showLabels) null else label, tint = color)
+        if (showLabels) Text(label, style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center, color = color)
     }
 }
 
@@ -1146,6 +1117,7 @@ private fun DocumentEditSheet(
     }
 
     RmeModalBottomSheet(onDismissRequest = onDone) {
+        androidx.activity.compose.BackHandler(enabled = showingFilters, onBack = onBackToTools)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = PageHarborSpacing.large),
             verticalAlignment = Alignment.CenterVertically,
@@ -1294,36 +1266,76 @@ private fun PageNavigator(
     selectedPageIndex: Int,
     pageCount: Int,
     onSelectedPageChange: (Int) -> Unit,
+    enabled: Boolean,
+    canRecognize: Boolean,
+    onRotate: () -> Unit,
+    onCrop: (() -> Unit)?,
+    onEnhance: () -> Unit,
+    comparing: Boolean,
+    onCompare: (() -> Unit)?,
+    onOcr: () -> Unit,
 ) {
-    if (pageCount <= 0) return
-    if (pageCount == 1) {
-        Text(
-            text = stringResource(R.string.ocr_page_indicator, 1, 1),
-            modifier = Modifier.fillMaxWidth().padding(vertical = PageHarborSpacing.small),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        return
-    }
     var showJump by rememberSaveable { mutableStateOf(false) }
     var targetPage by rememberSaveable { mutableStateOf("") }
+    val pageLabel = stringResource(R.string.ocr_page_indicator, selectedPageIndex + 1, pageCount)
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.widthIn(max = PageHarborLayout.readingContentMaxWidth).fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RmeIconButton(enabled = selectedPageIndex > 0, onClick = { onSelectedPageChange(selectedPageIndex - 1) }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.ocr_previous_page_action))
+        // A scrolled-off tool can still overlap Next in the Android accessibility tree.
+        // Keep the fixed page controls above that row so their full hit areas remain exposed.
+        Row(Modifier.zIndex(1f), verticalAlignment = Alignment.CenterVertically) {
+            if (pageCount > 1) {
+                RmeIconButton(enabled = selectedPageIndex > 0, onClick = { onSelectedPageChange(selectedPageIndex - 1) }) {
+                    Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.ocr_previous_page_action))
+                }
+            }
+            Box(
+                Modifier.widthIn(min = 48.dp, max = 96.dp).heightIn(min = 48.dp)
+                    .then(if (pageCount > 1) Modifier.clickable(
+                        role = Role.Button, onClickLabel = stringResource(R.string.document_go_to_page),
+                    ) { targetPage = (selectedPageIndex + 1).toString(); showJump = true } else Modifier)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(R.string.editor_page_count, selectedPageIndex + 1, pageCount),
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = pageLabel },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (pageCount > 1) {
+                RmeIconButton(enabled = selectedPageIndex < pageCount - 1, onClick = { onSelectedPageChange(selectedPageIndex + 1) }) {
+                    Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(R.string.ocr_next_page_action))
+                }
+            }
         }
-        RmeTextButton(
-            modifier = Modifier.widthIn(min = 104.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            onClick = { targetPage = (selectedPageIndex + 1).toString(); showJump = true },
-        ) {
-            Text(stringResource(R.string.ocr_page_indicator, selectedPageIndex + 1, pageCount))
-        }
-        RmeIconButton(enabled = selectedPageIndex < pageCount - 1, onClick = { onSelectedPageChange(selectedPageIndex + 1) }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = stringResource(R.string.ocr_next_page_action))
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            RmeIconButton(onClick = onRotate, enabled = enabled, modifier = Modifier.testTag("document-rotate")) {
+                Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.page_rotate_action))
+            }
+            RmeTextButton(onClick = onOcr, enabled = canRecognize, modifier = Modifier.testTag("document-ocr")) {
+                Text(stringResource(R.string.document_action_ocr))
+            }
+            if (onCrop != null) {
+                RmeIconButton(onClick = onCrop, enabled = enabled, modifier = Modifier.testTag("document-crop")) {
+                    Icon(Icons.Default.Crop, stringResource(R.string.document_quick_crop))
+                }
+            }
+            RmeIconButton(onClick = onEnhance, enabled = enabled, modifier = Modifier.testTag("document-quick-enhance")) {
+                Icon(Icons.Default.AutoFixHigh, stringResource(R.string.filter_enhance))
+            }
+            if (onCompare != null) {
+                RmeIconButton(onClick = onCompare, enabled = enabled, modifier = Modifier.testTag("document-compare-enhancement")) {
+                    Icon(Icons.Default.Compare, stringResource(
+                        if (comparing) R.string.document_compare_edited else R.string.document_compare,
+                    ))
+                }
+            }
         }
     }
     if (showJump) {
@@ -1412,7 +1424,6 @@ private fun DocumentAddSheet(
 @Composable
 private fun DocumentMoreSheet(
     hasPages: Boolean,
-    librarySaveEnabled: Boolean,
     shareEnabled: Boolean,
     pdfExportEnabled: Boolean,
     searchablePdfEnabled: Boolean,
@@ -1421,7 +1432,6 @@ private fun DocumentMoreSheet(
     libraryDocument: LibraryDocumentReference?,
     ocrAvailable: Boolean,
     onDismiss: () -> Unit,
-    onSaveToLibrary: () -> Unit,
     onOpenPptx: () -> Unit,
     onOpenIntegrity: () -> Unit,
     onOpenPhoto: () -> Unit,
@@ -1429,11 +1439,11 @@ private fun DocumentMoreSheet(
     onOpenTranslation: () -> Unit,
     onOpenDocx: () -> Unit,
     onOpenWorkflows: () -> Unit,
-    onSavePdf: () -> Unit,
-    onSharePdf: () -> Unit,
+    onShareWithSync: (() -> Unit)? = null,
     onSaveSearchablePdf: () -> Unit,
     onFitUploadLimit: () -> Unit,
     onShareSafeCopy: () -> Unit,
+    onSearchRedact: () -> Unit,
     onPasswordPdfExport: () -> Unit,
     onLocalPdfTools: () -> Unit,
     onExportPages: () -> Unit,
@@ -1449,43 +1459,68 @@ private fun DocumentMoreSheet(
         modifier = Modifier.testTag("document-more-sheet"),
     ) {
         SheetContentColumn(title = stringResource(R.string.document_more_title)) {
-            EditGroupHeading(R.string.document_actions_output)
             SheetActionRow(
-                icon = Icons.Default.Save,
-                title = stringResource(
-                    if (libraryDocument == null) {
-                        R.string.library_save_action
-                    } else {
-                        R.string.library_save_changes_action
-                    },
-                ),
-                supportingText = stringResource(
-                    if (libraryDocument == null) {
-                        R.string.document_library_save_description
-                    } else {
-                        R.string.document_library_update_description
-                    },
-                ),
-                enabled = hasPages && librarySaveEnabled,
-                onClick = onSaveToLibrary,
-            )
-            HorizontalDivider()
-            SheetActionRow(
-                icon = Icons.Default.PictureAsPdf,
-                title = stringResource(R.string.document_export_pdf),
-                supportingText = stringResource(R.string.document_export_pdf_description),
+                icon = Icons.Default.Search,
+                title = stringResource(R.string.search_redact),
+                supportingText = stringResource(R.string.search_redact_description),
                 enabled = hasPages && pdfExportEnabled,
-                onClick = onSavePdf,
+                onClick = onSearchRedact,
             )
             HorizontalDivider()
             SheetActionRow(
-                icon = Icons.Default.Share,
-                title = stringResource(R.string.document_share_copy),
-                supportingText = stringResource(R.string.document_share_copy_description),
-                enabled = hasPages && shareEnabled,
-                onClick = onSharePdf,
+                icon = Icons.Default.LayersClear,
+                title = stringResource(R.string.share_safe_title),
+                supportingText = stringResource(R.string.share_safe_description),
+                enabled = hasPages && pdfExportEnabled,
+                onClick = onShareSafeCopy,
             )
             HorizontalDivider()
+            SheetActionRow(
+                icon = Icons.Default.FitScreen,
+                title = stringResource(R.string.fit_limit_title),
+                supportingText = stringResource(R.string.fit_limit_workspace_description),
+                enabled = hasPages && pdfExportEnabled,
+                onClick = onFitUploadLimit,
+            )
+            HorizontalDivider()
+            if (onShareWithSync != null) {
+                val shareContext = LocalContext.current
+                var showSyncSetup by rememberSaveable { mutableStateOf(false) }
+                var companionReady by remember { mutableStateOf(false) }
+                if (showSyncSetup) {
+                    androidx.lifecycle.compose.LifecycleResumeEffect(shareContext) {
+                        companionReady = org.synapseworks.pageharbor.SyncCompanion.pdfReceiver(shareContext) != null
+                        onPauseOrDispose { }
+                    }
+                    AlertDialog(
+                        onDismissRequest = { showSyncSetup = false },
+                        title = { Text(stringResource(if (companionReady) R.string.sync_handoff_ready else R.string.sync_handoff_setup)) },
+                        text = { Text(stringResource(if (companionReady) R.string.sync_handoff_confirm else R.string.sync_handoff_install)) },
+                        confirmButton = {
+                            RmeTextButton(onClick = {
+                                if (companionReady && org.synapseworks.pageharbor.SyncCompanion.pdfReceiver(shareContext) != null) {
+                                    showSyncSetup = false
+                                    onShareWithSync()
+                                } else {
+                                    companionReady = org.synapseworks.pageharbor.SyncCompanion.pdfReceiver(shareContext) != null
+                                }
+                            }) { Text(stringResource(if (companionReady) R.string.document_send_with_sync else R.string.sync_handoff_check)) }
+                        },
+                        dismissButton = { RmeTextButton(onClick = { showSyncSetup = false }) { Text(stringResource(android.R.string.cancel)) } },
+                    )
+                }
+                SheetActionRow(
+                    icon = Icons.Default.Share,
+                    title = stringResource(R.string.document_send_with_sync),
+                    supportingText = stringResource(R.string.document_send_with_sync_description),
+                    enabled = hasPages && shareEnabled,
+                    onClick = {
+                        if (org.synapseworks.pageharbor.SyncCompanion.pdfReceiver(shareContext) != null) onShareWithSync()
+                        else showSyncSetup = true
+                    },
+                )
+            }
+            EditGroupHeading(R.string.document_actions_output)
             SheetActionRow(
                 icon = Icons.Default.TextFields,
                 title = stringResource(R.string.searchable_pdf_save_action),
@@ -1517,22 +1552,6 @@ private fun DocumentMoreSheet(
             )
 
             EditGroupHeading(R.string.document_actions_copies)
-            SheetActionRow(
-                icon = Icons.Default.Description,
-                title = stringResource(R.string.share_safe_title),
-                supportingText = stringResource(R.string.share_safe_description),
-                enabled = hasPages && pdfExportEnabled,
-                onClick = onShareSafeCopy,
-            )
-            HorizontalDivider()
-            SheetActionRow(
-                icon = Icons.Default.FitScreen,
-                title = stringResource(R.string.fit_limit_title),
-                supportingText = stringResource(R.string.fit_limit_workspace_description),
-                enabled = hasPages && pdfExportEnabled,
-                onClick = onFitUploadLimit,
-            )
-            HorizontalDivider()
             SheetActionRow(
                 icon = Icons.Default.PictureAsPdf,
                 title = stringResource(R.string.document_local_tools),
@@ -1672,9 +1691,9 @@ private fun SheetContentColumn(title: String, content: @Composable () -> Unit) {
 private fun SheetActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    supportingText: String? = null,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    supportingText: String? = null,
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -1715,12 +1734,6 @@ private enum class DocumentSheet { Add, More }
 
 private enum class DocumentEditPanel { None, Tools, Filters }
 
-private data class DocumentBarAction(
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val labelResource: Int,
-    val enabled: Boolean,
-    val onClick: () -> Unit,
-)
 @Composable
 private fun OperationStatus(
     pdfSaveState: PdfSaveState,
@@ -1854,48 +1867,74 @@ private fun SaveToLibraryDialog(
     var title by rememberSaveable(initialTitle) {
         mutableStateOf(initialTitle.ifBlank { "Document" })
     }
-    AlertDialog(
+    // Read the host height before opening the dialog. On older Android releases
+    // a wrap-content dialog can report its own measured height as the limit.
+    val hostHeight = LocalWindowInfo.current.containerSize.height
+    val heading = stringResource(if (isUpdate) R.string.library_save_changes_title else R.string.library_save_title)
+    val action = stringResource(if (isUpdate) R.string.library_save_changes_action else R.string.library_save_action)
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                stringResource(
-                    if (isUpdate) R.string.library_save_changes_title else R.string.library_save_title,
-                ),
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.small)) {
-                RmeTextField(
-                    modifier = Modifier.fillMaxWidth(),
-                    value = title,
-                    onValueChange = { title = it.take(120) },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.library_document_title_label)) },
-                )
-                Text(
-                    text = stringResource(R.string.library_save_supporting),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(
+            Modifier.safeDrawingPadding().padding(horizontal = 12.dp).widthIn(max = 480.dp).fillMaxWidth(),
+        ) {
+            val insets = WindowInsets.safeDrawing
+            val compact = with(LocalDensity.current) {
+                (hostHeight - insets.getTop(this) - insets.getBottom(this)).toDp() < 360.dp
             }
-        },
-        confirmButton = {
-            RmeTextButton(enabled = title.isNotBlank(), onClick = { onSave(title) }) {
-                Text(
-                    stringResource(
-                        if (isUpdate) {
-                            R.string.library_save_changes_action
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(if (compact) 12.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!compact) {
+                        Text(
+                            heading,
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    }
+                    RmeTextField(
+                        modifier = Modifier.fillMaxWidth(),
+                        value = title,
+                        onValueChange = { title = it.take(120) },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.library_document_title_label)) },
+                    )
+                    if (!compact) {
+                        Text(
+                            text = stringResource(R.string.library_save_supporting),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (compact || LocalDensity.current.fontScale >= 1.5f) {
+                            RmeIconButton(onClick = onDismiss) {
+                                Icon(Icons.Default.Close, stringResource(R.string.library_cancel))
+                            }
                         } else {
-                            R.string.library_save_action
-                        },
-                    ),
-                )
+                            RmeTextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) }
+                        }
+                        RmePrimaryButton(
+                            enabled = title.isNotBlank(),
+                            onClick = { onSave(title) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) { Text(action, textAlign = TextAlign.Center) }
+                    }
+                }
             }
-        },
-        dismissButton = {
-            RmeTextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) }
-        },
-    )
+        }
+    }
 }
 
 @Composable

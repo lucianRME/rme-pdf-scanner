@@ -1,0 +1,16 @@
+<resources>
+    <string name="shortcut_document">Scan document</string>
+    <string name="shortcut_receipt">Scan receipt</string>
+    <string name="shortcut_card">Scan ID card</string>
+    <string name="scan_widget">RME Scan</string>
+    <string name="scan_widget_description">Open the camera. Resize for receipt and ID card shortcuts.</string>
+    <string name="widget_document">Document</string>
+    <string name="widget_receipt">Receipt</string>
+    <string name="widget_card">ID card</string>
+    <string name="quick_existing_title">Document open</string>
+    <string name="quick_existing_message">Finish or discard the current document before starting a new scan.</string>
+    <string name="quick_existing_return">Return to document</string>
+    <string name="camera_app_settings">Camera permission settings</string>
+    <color name="scan_background">#006B5F</color>
+    <color name="scan_foreground">#FFFFFF</color>
+</resources>

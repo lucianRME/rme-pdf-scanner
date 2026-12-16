@@ -51,13 +51,13 @@ class OrganizationMigrationTest {
             val expected=if(version>=6)org.synapseworks.pageharbor.document.annotation.AnnotationFixtures.layer().encode()else ""
             if(version>=6)helper.writableDatabase.execSQL("UPDATE library_pages SET annotations = ?",arrayOf(expected))
             helper.close()
-            val db=Room.databaseBuilder(context,LibraryDatabase::class.java,name).addMigrations(MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10).build()
+            val db=Room.databaseBuilder(context,LibraryDatabase::class.java,name).addMigrations(MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10, org.synapseworks.pageharbor.library.paperwork.MIGRATION_10_11, org.synapseworks.pageharbor.reminder.document.MIGRATION_11_12).build()
             try {
                 val page=db.libraryDao().pages("document").single()
                 assertEquals(0,page.brightness);assertEquals(0,page.contrast)
                 assertEquals("page",page.pageId);assertEquals(90,page.rotationDegrees);assertEquals("GRAYSCALE",page.filterName)
                 assertEquals(3L,page.visualRevision);assertEquals(2L,page.ocrStateRevision)
-                db.openHelper.readableDatabase.query("PRAGMA user_version").use { assertTrue(it.moveToFirst());assertEquals(10,it.getInt(0));assertEquals(expected,page.annotations);assertEquals("",page.paperSize);assertFalse(db.libraryDao().document("document")!!.isFavorite);assertTrue(db.libraryDao().organizationTags().isEmpty());assertTrue(db.libraryDao().documentTagIds("document").isEmpty()) }
+                db.openHelper.readableDatabase.query("PRAGMA user_version").use { assertTrue(it.moveToFirst());assertEquals(12,it.getInt(0));assertEquals(expected,page.annotations);assertEquals("",page.paperSize);assertFalse(db.libraryDao().document("document")!!.isFavorite);assertTrue(db.libraryDao().organizationTags().isEmpty());assertTrue(db.libraryDao().documentTagIds("document").isEmpty()) }
             } finally { db.close() }
         } finally { helper.close();context.deleteDatabase(name) }
     }

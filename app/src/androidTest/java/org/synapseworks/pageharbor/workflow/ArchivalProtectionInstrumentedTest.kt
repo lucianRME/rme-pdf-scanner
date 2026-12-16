@@ -68,7 +68,8 @@ class ArchivalProtectionInstrumentedTest {
             assertEquals(2,reopened.data.recipes.single().nextCounter);assertEquals(WorkflowStatus.UNCERTAIN,reopened.data.jobs.single().status)
             assertArrayEquals(frozen,reopened.pdf(job.id).readBytes());assertEquals(2,JSONObject(file.readText()).getInt("version"))
         } finally{reopened.close()}
-        val bad=JSONObject(file.readText()).put("version",4);file.writeText(bad.toString());val declined=WorkflowStore(File(root,"queue"))
+        // Formats through 5 are supported, including XLSX and PPTX.
+        val bad=JSONObject(file.readText()).put("version",6);file.writeText(bad.toString());val declined=WorkflowStore(File(root,"queue"))
         try{assertFalse(declined.healthy);assertEquals(bad.toString(),file.readText());assertArrayEquals(frozen,declined.pdf(job.id).readBytes())}finally{declined.close()}
     }
     @Test fun archivalJobsPersistSourceExclusionsAcrossRecoveryAndRejectMissingGuards()=runBlocking<Unit> {

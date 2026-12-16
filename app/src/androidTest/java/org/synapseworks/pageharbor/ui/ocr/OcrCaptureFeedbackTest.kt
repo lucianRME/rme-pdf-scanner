@@ -69,7 +69,7 @@ class OcrCaptureFeedbackTest {
         compose.onNodeWithText("OCR").performClick()
         compose.onNodeWithText("Recognize text").performClick()
         compose.runOnIdle { assertEquals(1, calls.value) }
-        compose.onNodeWithContentDescription("Next page").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Next page").assertIsDisplayed().performClick()
         compose.onNodeWithTag("ocr-lighting-warning").assertDoesNotExist()
     }
 

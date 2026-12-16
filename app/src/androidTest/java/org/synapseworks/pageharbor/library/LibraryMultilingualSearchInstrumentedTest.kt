@@ -33,6 +33,7 @@ class LibraryMultilingualSearchInstrumentedTest {
 
     @Test
     fun unicode61WithAuxiliaryCjkTermsFindsEverySupportedLanguage() = runBlocking {
+        val prefix = "Unrelated opening words ".repeat(40)
         val cases = listOf(
             SearchCase("english", "Insurance certificate invoice date", "insurance"),
             SearchCase("romanian", "Factură cu diacritice și valoare", "factură"),
@@ -40,8 +41,8 @@ class LibraryMultilingualSearchInstrumentedTest {
             SearchCase("french", "Certificat d’assurance et facture", "assurance"),
             SearchCase("italian", "Certificato assicurativo e fattura", "assicurativo"),
             SearchCase("spanish", "Certificado de seguro y factura", "seguro"),
-            SearchCase("chinese", "中文测试发票金额", "发票"),
-            SearchCase("japanese", "日本語テスト請求書", "請求書"),
+            SearchCase("chinese", prefix + "中文测试发票金额" + " 后续".repeat(80), "发票"),
+            SearchCase("japanese", prefix + "𠮷野家の請求書", "請求書"),
             SearchCase("korean", "한국어 테스트 청구서", "청구서"),
             SearchCase("devanagari", "हिन्दी परीक्षण चालान", "चालान"),
         )
@@ -87,9 +88,16 @@ class LibraryMultilingualSearchInstrumentedTest {
                 beforeModifiedAt = Long.MAX_VALUE,
                 afterPageId = "",
                 limit = 20,
+                anchor = case.query.librarySnippetAnchor(),
             )
 
             assertEquals("${case.id}: ${case.query}", pageId, hits.single().pageId)
+            if (case.id == "chinese" || case.id == "japanese") {
+                val snippet = requireNotNull(hits.single().matchSnippet)
+                assertTrue(snippet.startsWith("… "))
+                assertTrue(snippet.length < 110)
+                assertTrue(snippet.endsWith(" …") == (case.id == "chinese"))
+            }
             assertEquals("${case.id}: current position", 0, hits.single().pagePosition)
             assertEquals("${case.id}: document identity", documentId, hits.single().documentId)
             assertTrue(

@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeSecondaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
@@ -572,7 +573,7 @@ internal fun PrivacyInfoDialog(onDismiss: () -> Unit) {
                 Text(text = stringResource(R.string.home_privacy_dialog_library))
                 Text(text = stringResource(R.string.home_privacy_dialog_camera))
                 Text(text = stringResource(R.string.home_privacy_dialog_no_cloud))
-                Text(text = stringResource(R.string.home_privacy_dialog_user_choice))
+                Text(text = stringResource(PrivacyR.string.home_privacy_dialog_user_choice))
                 Text(text = stringResource(R.string.home_privacy_dialog_no_tracking))
                 Text(text = stringResource(R.string.home_privacy_dialog_mlkit_metrics))
             }

@@ -2,7 +2,12 @@ package org.synapseworks.pageharbor.ui.home
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import org.synapseworks.pageharbor.pptx.drawPptxPreview
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -86,6 +91,38 @@ class ZoomablePreviewRetirementTest {
                 "Released document pixels must not be rendered by a stale layer",
                 retiredCenter.red > .9f && retiredCenter.green < .1f && retiredCenter.blue < .1f,
             )
+        } finally {
+            compose.runOnIdle { if (!bitmap.isRecycled) bitmap.recycle() }
+        }
+    }
+
+    @Test
+    fun retiredPptxLayerCanRedrawWithoutDisplayingReleasedPixels() {
+        val bitmap = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.RED)
+        }
+        val image = bitmap.asImageBitmap()
+        var width by mutableStateOf(180.dp)
+        try {
+            compose.setContent {
+                Canvas(
+                    Modifier.size(width, 90.dp)
+                        .background(androidx.compose.ui.graphics.Color.White)
+                        .testTag("slide")
+                ) { drawPptxPreview(image, null) }
+            }
+            fun center() = compose.onNodeWithTag("slide").captureToImage().let {
+                it.toPixelMap()[it.width / 2, it.height / 2]
+            }
+            val live = center()
+            assertTrue(live.red > .9f && live.green < .1f && live.blue < .1f)
+            compose.runOnIdle {
+                bitmap.recycle()
+                width = 181.dp
+            }
+            val retired = center()
+            assertTrue(bitmap.isRecycled)
+            assertTrue(retired.red > .9f && retired.green > .9f && retired.blue > .9f)
         } finally {
             compose.runOnIdle { if (!bitmap.isRecycled) bitmap.recycle() }
         }

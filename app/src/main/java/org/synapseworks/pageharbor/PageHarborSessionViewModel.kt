@@ -1,6 +1,9 @@
 package org.synapseworks.pageharbor
 
+import android.content.Context
 import android.net.Uri
+import org.synapseworks.pageharbor.document.recovery.EditorDraft
+import org.synapseworks.pageharbor.document.recovery.EditorDraftRecovery
 import kotlinx.coroutines.*
 import org.synapseworks.pageharbor.document.history.*
 import org.synapseworks.pageharbor.image.ManualImageAdjustments
@@ -80,13 +83,34 @@ internal data class DocumentSessionLease(
 )
 
 /**
- * Retains only the current in-memory document session while Android recreates MainActivity.
- * It deliberately has no saved-state handle: process-death recovery is unsupported.
+ * Retains the live editor across Activity recreation. Optional durable drafts are separate from Android saved state.
  */
 class PageHarborSessionViewModel internal constructor(
     private val acquisitionCoordinator: DocumentAcquisitionCoordinator,
 ) : ViewModel() {
     constructor() : this(DocumentAcquisitionCoordinator())
+
+    internal var recovery: EditorDraftRecovery? by mutableStateOf(null)
+        private set
+
+    internal fun configureDraftRecovery(context: Context, unlocked: () -> Boolean) {
+        if (recovery == null) recovery = EditorDraftRecovery.attach(context, this, viewModelScope, unlocked)
+    }
+
+    internal fun canResumeDraft() = documentPages.isEmpty() && activeAcquisition == null
+
+    internal fun installRecoveredDraft(draft: EditorDraft): Boolean {
+        if (!canResumeDraft() || !replaceDocumentSession(draft.session)) return false
+        scannerState = createScannerResultSummary(draft.session.pages.size, null)
+        lastAcquisitionError = null
+        importUiState = DocumentImportUiState.Idle
+        ocrUiState = draft.ocr?.let(OcrUiState::Success) ?: OcrUiState.Idle
+        lastOcrScript = draft.script
+        ocrSelectedPageIndex = 0
+        resetTransientState()
+        screen = PageHarborScreen.ScanResult
+        return true
+    }
 
     var screen: PageHarborScreen by mutableStateOf(PageHarborScreen.Home)
     var scannerState: ScannerSpikeState by mutableStateOf(ScannerSpikeState.Idle)
@@ -224,7 +248,14 @@ class PageHarborSessionViewModel internal constructor(
     var pdfSaveState: PdfSaveState by mutableStateOf(PdfSaveState.Idle)
     var pdfShareState: PdfShareState by mutableStateOf(PdfShareState.Idle)
     var pageExportState: PageExportState by mutableStateOf(PageExportState.Idle)
-    var ocrUiState: OcrUiState by mutableStateOf(OcrUiState.Idle)
+    private var currentOcr: OcrUiState by mutableStateOf(OcrUiState.Idle)
+    var ocrUiState: OcrUiState
+        get() = currentOcr
+        set(value) {
+            val wasComplete = currentOcr is OcrUiState.Success
+            currentOcr = value
+            if (wasComplete || value is OcrUiState.Success) recovery?.changed()
+        }
     var lastOcrScript: OcrScript? by mutableStateOf(null)
     var ocrSelectedPageIndex: Int by mutableIntStateOf(0)
     var openedPageRequestId: Long by mutableLongStateOf(0L)
@@ -654,7 +685,8 @@ class PageHarborSessionViewModel internal constructor(
             return false
         }
         val previous = documentSession
-        if (!replaceDocumentSession(session)) return false
+        if (!replaceDocumentSession(session, savedDocument = true)) return false
+        recovery?.cleared()
         if (activeDocumentSessionLeases.isEmpty()) {
             acquisitionCoordinator.releaseDetachedSessions(
                 sessions = listOf(previous),
@@ -679,12 +711,14 @@ class PageHarborSessionViewModel internal constructor(
     }
 
     fun updateLibraryReference(title: String, folderId: String?): Boolean {
-        val current = documentSession.libraryDocument ?: return false
+        val previous = documentSession
+        val current = previous.libraryDocument ?: return false
         val updated = current.copy(title = title, folderId = folderId)
         if (updated == current) return false
         if(historyResources!=null){val retired=history.rebaseLibrary(updated);documentSession=history.present;historyChanged(retired)}
         else documentSession = documentSession.copy(libraryDocument = updated)
         batchEditor.onDocumentChanged()
+        recovery?.referenceChanged(previous)
         return true
     }
 
@@ -713,6 +747,7 @@ class PageHarborSessionViewModel internal constructor(
         ocrUiState = OcrUiState.Idle
         ocrSelectedPageIndex = 0
         resetTransientState()
+        recovery?.cleared()
     }
 
     /** Keeps RME-owned sources alive until one Activity-owned document operation finishes. */
@@ -844,6 +879,7 @@ class PageHarborSessionViewModel internal constructor(
     }
 
     override fun onCleared() {
+        recovery?.close()
         batchEditor.close()
         activeAcquisition?.let { request ->
             acquisitionCoordinator.interrupt(request.token, documentSession)
@@ -954,7 +990,12 @@ class PageHarborSessionViewModel internal constructor(
         resetTransientState()
     }
 
-    private fun replaceDocumentSession(updated: DocumentSession,action:HistoryAction?=null,frozenBefore:DocumentSession?=null): Boolean {
+    private fun replaceDocumentSession(
+        updated: DocumentSession,
+        action: HistoryAction? = null,
+        frozenBefore: DocumentSession? = null,
+        savedDocument: Boolean = false,
+    ): Boolean {
         if (updated == documentSession && (action!=null || historyResources==null)) return false
         val before=documentSession
         documentSession = updated
@@ -963,13 +1004,14 @@ class PageHarborSessionViewModel internal constructor(
             val retired=if(action==null){batchEditor.close();historyResources?.resetAdmission();history.reset(updated)}else history.record(before,updated,action,frozenBefore)
             historyChanged(retired)
         }
-        advanceDocumentRevision()
+        advanceDocumentRevision(notifyRecovery = !savedDocument)
         batchEditor.onDocumentChanged()
         return true
     }
 
-    private fun advanceDocumentRevision() {
+    private fun advanceDocumentRevision(notifyRecovery: Boolean = true) {
         mutableDocumentRevision.update { revision -> revision + 1L }
+        if (notifyRecovery) recovery?.changed()
     }
 
     private fun resetTransientState() {

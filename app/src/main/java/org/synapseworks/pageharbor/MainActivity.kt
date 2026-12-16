@@ -1,7 +1,10 @@
 package org.synapseworks.pageharbor
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ocr.persistence.toEffectiveOcrRequestOrNull
 
+import org.synapseworks.pageharbor.document.recovery.DraftPrompt
+import org.synapseworks.pageharbor.document.recovery.DraftRecoveryDialog
 import android.app.Activity
 import org.synapseworks.pageharbor.image.ManualImageAdjustments
 import android.content.ActivityNotFoundException
@@ -12,6 +15,9 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
+import org.synapseworks.pageharbor.quickactions.QuickScan
+import org.synapseworks.pageharbor.quickactions.publishScanShortcuts
+import org.synapseworks.pageharbor.quickactions.quickScan
 import org.synapseworks.pageharbor.ui.theme.setPageHarborContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -26,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
@@ -113,6 +121,7 @@ import org.synapseworks.pageharbor.document.sharesafe.ShareSafeRecipe
 import org.synapseworks.pageharbor.document.sharesafe.deleteStaleShareSafeFiles
 import org.synapseworks.pageharbor.document.sharesafe.shareSafeFilename
 import org.synapseworks.pageharbor.document.searchablepdf.LocalSearchablePdfExportCoordinator
+import org.synapseworks.pageharbor.document.searchablepdf.EffectiveOcrTextSource
 import org.synapseworks.pageharbor.document.searchablepdf.EffectiveOcrPageProvider
 import org.synapseworks.pageharbor.document.searchablepdf.EffectiveOcrPageProvision
 import org.synapseworks.pageharbor.document.searchablepdf.EffectiveOcrPageRequest
@@ -140,6 +149,7 @@ import org.synapseworks.pageharbor.document.targetsize.targetSizeFilename
 import org.synapseworks.pageharbor.document.targetsize.targetSizePdfRequest
 import org.synapseworks.pageharbor.document.targetsize.targetSizeShareUri
 import org.synapseworks.pageharbor.document.session.DocumentPage
+import org.synapseworks.pageharbor.document.session.DocumentResourceOwnership
 import org.synapseworks.pageharbor.document.session.DocumentSession
 import org.synapseworks.pageharbor.document.session.readDocumentImageMetadata
 import org.synapseworks.pageharbor.document.session.toAndroidUri
@@ -329,6 +339,7 @@ class MainActivity : FragmentActivity() {
             promptTitle = getString(R.string.app_lock_locked_title),
         )
     }
+    private var packetOpen by mutableStateOf(false)
     private var portabilityRoute by mutableStateOf(PortabilityRoute.NONE)
     private var selectedMigrationSource by mutableStateOf(ScannerMigrationSource.OTHER)
     private var migrationReviewExpanded by mutableStateOf(false)
@@ -658,6 +669,14 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                org.synapseworks.pageharbor.library.LibraryDatabase.get(applicationContext)
+                    .documentReminders().watchClock().distinctUntilChanged().collect {
+                        org.synapseworks.pageharbor.reminder.document.DocumentAlerts.reconcile(applicationContext)
+                    }
+            }
+        }
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         updateProtectedWindow(appLock.state.value.config.enabled)
         // Activity-owned registration survives QR composition removal by app lock. A new
@@ -690,6 +709,7 @@ class MainActivity : FragmentActivity() {
         qrPermissionLauncher=activityResultRegistry.register("qr-camera:"+qr.activityResultOwner,this,ActivityResultContracts.RequestPermission()){
             qr.permissionResult(org.synapseworks.pageharbor.document.capture.CameraAccess.allowed(this))
         }
+        attachDraftRecovery()
         session.configureHistory(org.synapseworks.pageharbor.document.history.AndroidHistorySourceAccess(applicationContext))
         ocrDefaultSelection = ocrLanguagePreferences.read()
         lifecycleScope.launch {
@@ -710,6 +730,7 @@ class MainActivity : FragmentActivity() {
             session.documentRevisionChanges.collect { revision ->
                 if (revision == observedDocumentRevision) return@collect
                 observedDocumentRevision = revision
+                shareSafeWorkflow.checkDocument()
                 clearStaleOcrAndSearchablePdfOperations(revision)
                 clearStaleNormalDocumentOperations(revision)
                 if(continuousCapture.state?.revision?.let{it!=revision}==true)cancelContinuousCapture()
@@ -759,12 +780,16 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             appLock.state.collect { lockState ->
                 updateProtectedWindow(lockState.config.enabled)
+                if (lockState.phase == AppLockPhase.LOCKED && shareSafeWorkflow.search != null) {
+                    shareSafeWorkflow.close()
+                }
                 workflows.foreground(lockState.phase!=AppLockPhase.LOCKED && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
-                if(lockState.phase==AppLockPhase.LOCKED){integrity.close();photo.close();assistance.close();translation.close();pptx.close();xlsx.close();docx.close();workflows.background(true);pdfText.lock();forms.lock();table.lock();receipt.lock();businessCard.lock();qr.lock();continuousCapture.pause();bookSplit.close();curvature.close();importCrop.close();objectRemoval.close();collage.close();annotationEditor.cancel()}
+                if(lockState.phase==AppLockPhase.LOCKED){packetOpen=false;integrity.close();photo.close();assistance.close();translation.close();pptx.close();xlsx.close();docx.close();workflows.background(true);pdfText.lock();forms.lock();table.lock();receipt.lock();businessCard.lock();qr.lock();continuousCapture.pause();bookSplit.close();curvature.close();importCrop.close();objectRemoval.close();collage.close();annotationEditor.cancel()}
                 session.setHistoryActive(lockState.phase!=AppLockPhase.LOCKED&&lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
                 if(lockState.phase==AppLockPhase.LOCKED){organization.setActive(false);recycle.setActive(false)}
                 else if(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)){organization.setActive(true);recycle.setActive(true);qr.setActive(true);businessCard.setActive(true);receipt.setActive(true);table.setActive(true);forms.setActive(true);pdfText.setActive(true)}
                 if (lockState.phase != AppLockPhase.LOCKED) {
+                    session.recovery?.checkAfterUnlock()
                     deliverPendingProtectedActions()
                 }
             }
@@ -832,6 +857,12 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
+        lifecycleScope.launch(Dispatchers.IO) { publishScanShortcuts(applicationContext) }
+        val coldScan = if (savedInstanceState == null) intent.quickScan(this) else null
+        coldScan?.let { requestQuickScan(it) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) { deliverPendingProtectedActions() }
+        }
         setPageHarborContent {
             val libraryUiState by library.uiState.collectAsState()
             val recycleUiState by recycle.state.collectAsState()
@@ -849,6 +880,22 @@ class MainActivity : FragmentActivity() {
                 reminder = backupReminderPresentation,
                 reminderLibrarySnapshot = reminderLibrarySnapshot,
             )
+            val recovery = session.recovery
+            val draftPrompt = recovery?.prompt ?: DraftPrompt.NONE
+            LaunchedEffect(draftPrompt, appLockState.phase) {
+                if (draftPrompt == DraftPrompt.NONE) deliverPendingProtectedActions()
+            }
+            LaunchedEffect(recovery?.writeFailed, appLockState.phase) {
+                if (recovery?.writeFailed == true && appLockState.phase != AppLockPhase.LOCKED) {
+                    android.widget.Toast.makeText(this@MainActivity, R.string.draft_checkpoint_failed, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            if (packetOpen && draftPrompt == DraftPrompt.NONE && appLockState.phase != AppLockPhase.LOCKED) {
+                org.synapseworks.pageharbor.packet.PacketDialog(
+                    unlocked = { packetOpen && appLock.state.value.phase != AppLockPhase.LOCKED },
+                    close = { packetOpen = false },
+                )
+            }
             if (appLockState.phase == AppLockPhase.LOCKED) {
                 AppLockScreen(
                     state = appLockState,
@@ -859,6 +906,9 @@ class MainActivity : FragmentActivity() {
                     onOpenDeviceSecuritySettings = ::openDeviceSecuritySettings,
                     onExit = ::finish,
                 )
+            } else if (coldScan != null && protectedActions.scan != null) {
+                // Keep Home out of the first frame while the foreground and recovery gates settle.
+                androidx.compose.material3.Surface { }
             } else if(pdfText.state!=null) {
                 org.synapseworks.pageharbor.pdftext.TextScreen(pdfText,
                     choose={owner,epoch->if(pdfText.beginInput(owner,epoch))try{textInputLauncher.launch("application/pdf")}catch(_:Exception){pdfText.picked(null)}},
@@ -902,7 +952,10 @@ class MainActivity : FragmentActivity() {
                     share={pptx.share{startActivity(it)}},
                     queue=if(workflows.draft?.preset==org.synapseworks.pageharbor.workflow.WorkflowPreset.PPTX)({val p=pptx.prepared;if(p!=null)workflows.acceptPptx(p,{pptx.visible&&pptx.prepared===p&&appLock.state.value.phase!=AppLockPhase.LOCKED}){pptx.close()}})else null)
             } else if(integrity.visible) {
-                androidx.compose.runtime.LaunchedEffect(session.documentRevision,session.documentOwnerToken){integrity.changed()}
+                androidx.compose.runtime.LaunchedEffect(session.documentRevision, session.documentOwnerToken) {
+                    shareSafeWorkflow.checkDocument()
+                    integrity.changed()
+                }
                 org.synapseworks.pageharbor.integrity.IntegrityScreen(integrity,pick=::launchIntegrityInput,save=::launchIntegritySave,share={integrity.share{startActivity(it)}})
             } else if(photo.visible) {
                 androidx.compose.runtime.LaunchedEffect(session.documentRevision,session.documentOwnerToken){photo.changed()}
@@ -956,6 +1009,8 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 PageHarborApp(
+                    draftRecoveryEnabled = recovery?.enabled,
+                    onToggleDraftRecovery = { recovery?.toggle() },
                     screen = session.screen,
                     onScreenChange = { target ->
                         if (target == PageHarborScreen.ScanResult) {
@@ -998,6 +1053,7 @@ class MainActivity : FragmentActivity() {
                     onOpenDocx = ::openDocx,
                     onOpenWorkflows = { if(appLock.state.value.phase!=AppLockPhase.LOCKED)workflows.open() },
                     onOpenRecycleBin = { if(appLock.state.value.phase!=AppLockPhase.LOCKED)recycle.open() },
+                    onOpenPacket = { packetOpen = true },
                     onOpenLibraryOrganization = { openLibraryOrganization(libraryUiState.selectedFolderId,libraryUiState.query,libraryUiState.sortOrder) },
                     onLibraryQueryChange = library::updateQuery,
                     onLibraryFolderSelected = library::selectFolder,
@@ -1070,7 +1126,8 @@ class MainActivity : FragmentActivity() {
                     onSaveSearchablePdfWithLanguage = { selection, useAsDefault ->
                         saveSearchablePdf(resolveOcrOperation(selection, useAsDefault))
                     },
-                    onSharePdf = ::sharePdf,
+                    onSharePdf = { sharePdf() },
+                    onShareWithSync = { sharePdf(toSync = true) },
                     targetSizeWorkflowState = targetSizeWorkflow.state,
                     onOpenFitUploadLimit = ::openFitUploadLimit,
                     onFitLimitPresetSelected = targetSizeWorkflow::selectPreset,
@@ -1121,7 +1178,9 @@ class MainActivity : FragmentActivity() {
                     onCardCopyRedoRedaction = cardCopyWorkflow::redoRedactionEdit,
                     onCardCopyApplyRedactions = cardCopyWorkflow::applyRedactions,
                     shareSafeWorkflowState = shareSafeWorkflow.state,
-                    onOpenShareSafeCopy = ::openShareSafeCopy,
+                    onOpenShareSafeCopy = { openShareSafeCopy() },
+                    onSearchRedact = { openShareSafeCopy(it) },
+                    searchWorkflow = shareSafeWorkflow,
                     onPasswordPdfExport = ::openPasswordPdfExport,
                     onLocalPdfTools = ::openLocalPdfTools,
                     onShareSafeRecipe = { recipe ->
@@ -1255,8 +1314,22 @@ class MainActivity : FragmentActivity() {
                     onShare = ::sharePasswordPdf,
                 )
             }
+            if (recovery != null && draftPrompt != DraftPrompt.NONE && appLockState.phase != AppLockPhase.LOCKED) {
+                DraftRecoveryDialog(draftPrompt, onResume = {
+                    protectedActions.takeScan()
+                    recovery.resume()
+                }, onDiscard = recovery::discardFromPrompt)
+            } else if (protectedActions.documentConflict && appLockState.phase != AppLockPhase.LOCKED) {
+                org.synapseworks.pageharbor.quickactions.OpenDocumentDialog(
+                    onReturn = {
+                        protectedActions.documentConflict = false
+                        session.returnToScanResult()
+                    },
+                    onCancel = { protectedActions.documentConflict = false },
+                )
+            }
         }
-        handleInboundIntent(intent)
+        if (coldScan == null) handleInboundIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1303,9 +1376,16 @@ class MainActivity : FragmentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    private fun attachDraftRecovery() {
+        val lock = appLock
+        session.configureDraftRecovery(applicationContext) { lock.state.value.phase != AppLockPhase.LOCKED }
+    }
+
     override fun onStart() {
         super.onStart()
         appLock.onAppForegrounded(SystemClock.elapsedRealtime())
+        attachDraftRecovery()
+        session.recovery?.checkAfterUnlock()
         session.setHistoryActive(appLock.state.value.phase!=AppLockPhase.LOCKED)
         organization.setActive(appLock.state.value.phase!=AppLockPhase.LOCKED)
         recycle.setActive(appLock.state.value.phase!=AppLockPhase.LOCKED)
@@ -2126,6 +2206,20 @@ class MainActivity : FragmentActivity() {
                                 clearNormalDocumentOperations()
                                 if (session.openLibraryDocument(opened.value.session)) {
                                     openedDocumentId = saved.value.id
+                                    if (android.os.Build.VERSION.SDK_INT >= 29 && ScanSyncCopies.eligible(lease.session) &&
+                                        ScanSyncCopies.folder(this@MainActivity) != null
+                                    ) {
+                                        val copyLease = session.acquireDocumentSessionLease(documentSessionLeaseReleaseObserverForTest)
+                                        if (copyLease != null) try {
+                                            val plan = normalPdfExportPlan(copyLease.session)
+                                            val filed = withContext(Dispatchers.IO) {
+                                                ScanSyncCopies.publish(this@MainActivity, saved.value.title, {
+                                                    appLock.state.value.phase != AppLockPhase.LOCKED
+                                                }, documentId = saved.value.id) { uri -> writeNormalPdfToDestination(plan, uri) == PdfExportResult.Success }
+                                            }
+                                            if (!filed) android.widget.Toast.makeText(this@MainActivity, PrivacyR.string.sync_scan_copy_failed, android.widget.Toast.LENGTH_LONG).show()
+                                        } finally { session.releaseDocumentSessionLease(copyLease) }
+                                    }
                                 }
                             }
                             is LibraryResult.Failure -> Unit
@@ -2230,9 +2324,50 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        inboundIntentArrivedViaNewIntent = true
-        handleInboundIntent(intent)
+        val scan = intent.quickScan(this)
+        if (scan != null) {
+            requestQuickScan(scan)
+        } else if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            setIntent(intent)
+            inboundIntentArrivedViaNewIntent = true
+            handleInboundIntent(intent)
+        }
+    }
+
+    private fun requestQuickScan(scan: QuickScan) {
+        // Never replace an outstanding SEND intent. Keep only the enum across configuration changes.
+        runWhenUnlocked(AppLockProtectedEntryPoint.DEEP_LINK, PendingProtectedAction.Scan(scan))
+    }
+
+    private fun openQuickScan(scan: QuickScan) {
+        if (inboundPhotoJob?.isActive == true || inboundMigrationFlow || portabilityRoute != PortabilityRoute.NONE ||
+            portability.state.value.operation !is PortabilityOperationStatus.Idle ||
+            migration.state.value.operation !is MigrationOperationStatus.Idle ||
+            library.uiState.value.actionState !is LibraryActionState.Idle ||
+            continuousCapture.state != null || receipt.state != null || businessCard.state != null ||
+            cardCopyWorkflow.state != CardCopyWorkflowState.Hidden ||
+            targetSizeWorkflow.state != TargetSizeWorkflowState.Hidden ||
+            shareSafeWorkflow.state != ShareSafeCopyWorkflowState.Hidden ||
+            pdfText.state != null || forms.state != null || table.state != null || qr.state != null ||
+            collage.state != null || objectRemoval.state != null || importCrop.state != null ||
+            curvature.state != null || bookSplit.state != null || annotationEditor.state != null ||
+            session.batchEditor.state != null || packetOpen || pptx.visible || xlsx.visible || docx.visible ||
+            integrity.visible || photo.visible || assistance.visible || translation.visible || workflows.visible ||
+            recycle.state.value.open || organization.uiState.value.request.open
+        ) return
+        if (session.documentPages.isNotEmpty() || session.documentSession.directPdfSource != null) {
+            protectedActions.documentConflict = true
+            return
+        }
+        // A foreground history audit may still be running. It never hides a document conflict.
+        if (session.hasActiveDocumentSessionLeases() || !session.historyReady() ||
+            !session.canResumeDraft() || session.screen != PageHarborScreen.Home || composeUiBusy
+        ) return
+        when (scan) {
+            QuickScan.DOCUMENT -> openContinuousCapture(singlePage = true)
+            QuickScan.RECEIPT -> openReceipt()
+            QuickScan.CARD -> cardCopyWorkflow.open()
+        }
     }
 
     private fun openDeviceSecuritySettings() {
@@ -2243,24 +2378,34 @@ class MainActivity : FragmentActivity() {
         entryPoint: AppLockProtectedEntryPoint,
         action: PendingProtectedAction,
     ) {
-        if (appLock.gate(entryPoint).decision == AppLockAccessDecision.ALLOW) {
+        if (action is PendingProtectedAction.Scan) {
+            protectedActions.enqueue(action)
+            deliverPendingProtectedActions()
+        } else if (appLock.gate(entryPoint).decision == AppLockAccessDecision.ALLOW && !draftDecisionPending()) {
             dispatchProtectedAction(action)
         } else {
             protectedActions.enqueue(action)
         }
     }
 
+    private fun draftDecisionPending() = session.recovery?.let { it.prompt != DraftPrompt.NONE } == true
+
     private fun deliverPendingProtectedActions() {
-        if (appLock.state.value.phase == AppLockPhase.LOCKED) return
+        if (appLock.state.value.phase == AppLockPhase.LOCKED || draftDecisionPending()) return
         while (true) {
-            val action = protectedActions.poll() ?: return
+            val action = protectedActions.poll() ?: break
             dispatchProtectedAction(action)
-            if (appLock.state.value.phase == AppLockPhase.LOCKED) return
+            if (appLock.state.value.phase == AppLockPhase.LOCKED || draftDecisionPending()) return
         }
+        // onStart first refreshes lock expiry and foregrounds the existing capture controllers.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            appLock.gate(AppLockProtectedEntryPoint.DEEP_LINK).decision == AppLockAccessDecision.ALLOW
+        ) protectedActions.takeScan()?.let(::dispatchProtectedAction)
     }
 
     private fun dispatchProtectedAction(action: PendingProtectedAction) {
         when (action) {
+            is PendingProtectedAction.Scan -> openQuickScan(action.target)
             is PendingProtectedAction.ScannerResult -> handleScannerResult(
                 androidx.activity.result.ActivityResult(action.resultCode, action.data),
             )
@@ -2570,6 +2715,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleInboundIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+        protectedActions.takeScan()
         val deferredIntent = Intent(intent)
         runWhenUnlocked(
             AppLockProtectedEntryPoint.INBOUND_SHARE,
@@ -2788,6 +2935,8 @@ class MainActivity : FragmentActivity() {
         val savedDocument = lease.session.libraryDocument
         val savedDocumentId = savedDocument?.documentId
         val persistentPageIds = lease.session.pages.map(DocumentPage::persistentId)
+        // Keep the initiating page from this revision even if the user browses while OCR runs.
+        val requestedPage = ocrSelectedPageIndex.takeIf { it in pages.indices } ?: 0
         ocrUiState = OcrUiState.Recognizing
         val operationId = ocrOperationTracker.begin(documentRevision)
         ocrJob = lifecycleScope.launch {
@@ -2895,13 +3044,15 @@ class MainActivity : FragmentActivity() {
                 ocrUiState = ocrStateAfterResult(result)
                 if (ocrUiState is OcrUiState.Success) {
                     session.lastOcrScript = script
+                    ocrSelectedPageIndex = requestedPage
                     presentCompletedOcrResult(
                         savedDocumentId = savedDocumentId,
                         savedDocumentTitle = savedDocument?.title,
-                        preferredPageId = persistentPageIds.firstOrNull(),
+                        preferredPageId = persistentPageIds[requestedPage],
                     )
+                } else {
+                    ocrSelectedPageIndex = 0
                 }
-                ocrSelectedPageIndex = 0
                 ocrTerminalStateObserverForTest?.invoke()
             } catch (_: CancellationException) {
                 return@launch
@@ -2989,7 +3140,7 @@ class MainActivity : FragmentActivity() {
         if (!normalPdfSaveOperationTracker.isCurrentForCurrentDocument(operationId)) return
         if (destinationUri == null) {
             if (normalPdfSaveOperationTracker.finishForCurrentDocument(operationId)) {
-                pdfSaveState = PdfSaveState.Idle
+                pdfSaveState = PdfSaveState.Cancelled
             }
             return
         }
@@ -3221,7 +3372,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun openShareSafeCopy() {
+    private fun openShareSafeCopy(query: String? = null) {
+        val owner = session
+        val revision = owner.documentRevision
+        val token = owner.documentOwnerToken
+        val current = { owner.documentRevision == revision && owner.documentOwnerToken == token }
         if (shareSafeWorkflow.state != ShareSafeCopyWorkflowState.Hidden) return
         val lease = session.acquireDocumentSessionLease(documentSessionLeaseReleaseObserverForTest)
         if (lease == null || lease.session.pages.isEmpty()) {
@@ -3235,12 +3390,13 @@ class MainActivity : FragmentActivity() {
                 val ocrCapture = captureShareSafeEffectiveOcr(documentSession)
                 val effectiveOcr = ocrCapture.result
                     ?.pages?.associateBy(OcrPageResult::pageIndex).orEmpty()
+                val resolver = applicationContext.contentResolver
                 val pages = withContext(Dispatchers.IO) {
                     documentSession.pages.mapIndexed { index, page ->
                         val uri = page.source.toAndroidUri()
                         val sourceHash = secureRedactionSha256 {
                             try {
-                                contentResolver.openInputStream(uri)
+                                resolver.openInputStream(uri)
                             } catch (_: Exception) {
                                 null
                             }
@@ -3250,7 +3406,7 @@ class MainActivity : FragmentActivity() {
                                 pageId = page.persistentId ?: "session-page-${page.id.value}",
                                 openSource = {
                                     try {
-                                        contentResolver.openInputStream(uri)
+                                        resolver.openInputStream(uri)
                                     } catch (_: Exception) {
                                         null
                                     }
@@ -3276,9 +3432,13 @@ class MainActivity : FragmentActivity() {
                                     },
                             ),
                             previewUri = uri,
+                            corrected = index in ocrCapture.corrected,
                         )
                     }
                 }
+                if (!current() || appLock.state.value.phase == AppLockPhase.LOCKED ||
+                    shareSafeWorkflow.state != ShareSafeCopyWorkflowState.Hidden
+                ) return@launch
                 shareSafeWorkflow.open(
                     ShareSafeDocumentInput(
                         title = documentSession.libraryDocument?.title
@@ -3286,9 +3446,11 @@ class MainActivity : FragmentActivity() {
                         pages = pages,
                         sourceGeneration = 0L,
                     ),
+                    current,
                 )
-            } catch (_: CancellationException) {
-                shareSafeWorkflow.open(null)
+                if (query != null) shareSafeWorkflow.startSearch(query)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 shareSafeWorkflow.open(null)
             } finally {
@@ -3416,6 +3578,7 @@ class MainActivity : FragmentActivity() {
     private data class ShareSafeOcrCapture(
         val result: OcrResult?,
         val sourceBound: Boolean,
+        val corrected: Set<Int> = emptySet(),
     )
 
     private suspend fun captureTargetSizeEffectiveOcr(
@@ -3453,8 +3616,13 @@ class MainActivity : FragmentActivity() {
                 sourceBound = false,
             )
         val pages = mutableListOf<OcrPageResult>()
+        val corrected = mutableSetOf<Int>()
         persisted.requests.forEachIndexed { pageIndex, request ->
-            when (val provision = persisted.provider.provide(request)) {
+            val provision = persisted.provider.provide(request)
+            if (provision is EffectiveOcrPageProvision.CorrectedTextOnly ||
+                provision is EffectiveOcrPageProvision.Available && provision.page.textSource == EffectiveOcrTextSource.CORRECTED
+            ) corrected += pageIndex
+            when (provision) {
                 is EffectiveOcrPageProvision.Available -> pages += OcrPageResult(
                     pageIndex = pageIndex,
                     text = provision.page.effectiveText,
@@ -3473,6 +3641,7 @@ class MainActivity : FragmentActivity() {
         return ShareSafeOcrCapture(
             result = pages.takeIf(List<OcrPageResult>::isNotEmpty)?.let(::OcrResult),
             sourceBound = true,
+            corrected = corrected,
         )
     }
 
@@ -3788,7 +3957,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun sharePdf() {
+    private fun sharePdf(toSync: Boolean = false) {
         if (pdfShareState == PdfShareState.Preparing) return
 
         if (!canExportNormalPdf(session.documentSession)) {
@@ -3819,7 +3988,7 @@ class MainActivity : FragmentActivity() {
                 if (!pdfShareOperationTracker.isCurrentForCurrentDocument(operationId)) return@launch
                 when (preparationResult) {
                     is PdfSharePreparationResult.Ready -> {
-                        handedOff = launchPdfShare(preparationResult, operationId)
+                        handedOff = launchPdfShare(preparationResult, operationId, toSync)
                         if (handedOff) preparedOwner.set(null)
                     }
 
@@ -3855,17 +4024,26 @@ class MainActivity : FragmentActivity() {
     private fun launchPdfShare(
         preparation: PdfSharePreparationResult.Ready,
         operationId: DocumentOperationToken,
+        toSync: Boolean,
     ): Boolean {
         if (!pdfShareOperationTracker.isCurrentForCurrentDocument(operationId)) return false
+        val receiver = if (toSync) SyncCompanion.pdfReceiver(this) else null
+        if (toSync && receiver == null) {
+            if (pdfShareOperationTracker.finishForCurrentDocument(operationId)) {
+                pdfShareState = PdfShareState.Error(PdfShareError.ShareTargetUnavailable)
+            }
+            return false
+        }
         when (val result = createPdfShareIntent(preparation.uri)) {
             is PdfShareIntentResult.Success -> {
                 try {
                     pdfShareLauncherOverride?.invoke(preparation.uri) ?: run {
-                        val chooser = Intent.createChooser(
-                            result.intent,
-                            getString(R.string.pdf_share_chooser_title),
-                        )
-                        startActivity(chooser)
+                        val destination = if (toSync) {
+                            result.intent.setComponent(checkNotNull(receiver))
+                        } else {
+                            Intent.createChooser(result.intent, getString(R.string.pdf_share_chooser_title))
+                        }
+                        startActivity(destination)
                     }
                     if (!pdfShareOperationTracker.finishForCurrentDocument(operationId)) return false
                     pdfShareState = PdfShareState.Idle
@@ -4144,7 +4322,12 @@ class MainActivity : FragmentActivity() {
         plan: NormalPdfExportPlan,
     ): PdfSharePreparationResult = when (plan) {
         is NormalPdfExportPlan.DirectScannerPdf -> {
-            preparePdfForSharing(this@MainActivity, plan.source?.toAndroidUri())
+            // A recovered PDF belongs to the editor. Its share must survive Save or Discard.
+            preparePdfForSharing(
+                this@MainActivity,
+                plan.source?.toAndroidUri(),
+                copyContentUri = plan.source?.ownership == DocumentResourceOwnership.RME_OWNED_TEMPORARY,
+            )
         }
 
         is NormalPdfExportPlan.RecomposeFromPages -> when (

@@ -1,0 +1,9 @@
+<ImageButton xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_document"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/scan_background"
+    android:foreground="@drawable/scan_touch"
+    android:contentDescription="@string/shortcut_document"
+    android:scaleType="centerInside"
+    android:src="@drawable/quick_camera" />

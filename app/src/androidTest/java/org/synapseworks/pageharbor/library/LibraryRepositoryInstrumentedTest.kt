@@ -620,6 +620,56 @@ class LibraryRepositoryInstrumentedTest {
     }
 
     @Test
+    fun relatedPaperworkSeparatesSameMerchantPurchasesAndRechecksBeforeLinking() = runBlocking {
+        suspend fun save(key: Long, text: String) = repository.saveSession(
+            session(page(key, "test-$key.jpg", (0xff556600 + key).toInt())), "Scan $key",
+            ocrResult = OcrResult(listOf(OcrPageResult(0, "Sample Merchant\n$text"))),
+        ).successValue().id
+        val receipt = save(91, "Receipt\nSerial: AX-12345\nOrder: ORD-28901")
+        val warranty = save(92, "Warranty certificate\nS/N: ax-12345")
+        save(93, "Warranty\nSerial: AX-99999\nOrder: ORD-28901")
+        save(94, "Invoice\nOrder: ORD-00001")
+        val store = org.synapseworks.pageharbor.library.paperwork.PaperworkStore(database,null)
+        assertEquals(4, repository.searchHits("Sample Merchant").map { it.documentId }.distinct().size)
+        val hit = store.review(receipt).suggestions.single()
+        assertEquals(warranty,hit.otherId)
+        assertEquals("Serial: AX-12345",hit.line)
+        assertEquals("S/N: ax-12345",hit.otherLine)
+        assertTrue(store.review(receipt).linked.isEmpty())
+        assertTrue(store.confirm(hit))
+        assertTrue(store.confirm(hit))
+        assertEquals(receipt,store.review(warranty).linked.single().id)
+        assertTrue(store.review(receipt).suggestions.isEmpty())
+        store.unlink(warranty,receipt)
+        assertTrue(store.review(receipt).linked.isEmpty())
+        val dao = database.libraryDao()
+        val page = dao.pages(warranty).single()
+        val snapshot = requireNotNull(dao.ocrPageSnapshot(warranty,page.pageId))
+        repository.saveOcrCorrection(snapshot,LibraryOcrCorrectionDraft(
+            correctedText="Warranty\nSerial: AX-54321", alignment=LibraryOcrCorrectionAlignment.FREEFORM))
+        assertFalse(store.confirm(hit))
+        assertTrue(store.review(receipt).suggestions.isEmpty())
+    }
+
+    @Test
+    fun lateReceiptMatchShowsTheOriginalPassageInLiveAndPagedLibrarySearch() = runBlocking {
+        val query = "請求書"
+        val passage = "𠮷野家の請求書 1234"
+        val saved = repository.saveSession(
+            session(page(20, "synthetic-receipt.jpg", 0xff556677.toInt())),
+            "Untitled scan",
+            ocrResult = OcrResult(listOf(OcrPageResult(0, "Opening words ".repeat(80) + passage))),
+        ).successValue()
+        val live = requireNotNull(repository.observeSearchHits(query)).first().single()
+        val paged = repository.searchHits(query).single()
+        assertEquals(saved.id, live.documentId)
+        assertEquals(database.libraryDao().pages(saved.id).single().pageId, live.pageId)
+        assertEquals(live, paged)
+        assertTrue(requireNotNull(live.snippet).contains(passage))
+        assertTrue(requireNotNull(live.snippet).length < 110)
+    }
+
+    @Test
     fun activeBoundedSearchObservesEffectiveOcrCorrectionWithoutRetyping() = runBlocking {
         val saved = repository.saveSession(
             session(page(20, "reactive-search.jpg", 0xff556677.toInt())),

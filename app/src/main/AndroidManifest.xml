@@ -9,12 +9,18 @@
         android:name="android.permission.INTERNET"
         tools:node="remove" />
 
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Optional: only the explicit continuous-camera workflow asks at runtime. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
+    <queries>
+        <package android:name="org.synapseworks.rmesync" />
+    </queries>
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -24,6 +30,25 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.PageHarbor">
+        <receiver
+            android:name=".quickactions.ScanWidget"
+            android:exported="false"
+            android:label="@string/scan_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/scan_widget" />
+        </receiver>
+        <receiver android:name=".reminder.document.DocumentReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.app.action.APP_BLOCK_STATE_CHANGED" />
+                <action android:name="android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- RME PDF Scanner does not schedule ML Kit's transitive CCT transport components itself. -->
         <service
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
@@ -34,6 +59,12 @@
         <receiver
             android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
             tools:node="remove" />
+        <activity
+            android:name=".quickactions.ScanEntryActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -67,7 +98,7 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
-        <activity android:name=".resourcepack.ResourcePackActivity" android:exported="false" android:theme="@style/Theme.PageHarbor" />
+        <activity android:name=".resourcepack.ResourcePackActivity" android:windowSoftInputMode="adjustResize" android:exported="false" android:theme="@style/Theme.PageHarbor" />
         <!-- Qualified local ARM64 bundle only; no exported coordinator or native parser. -->
         <activity android:name=".office.OfficeImportActivity" android:exported="false"
             android:launchMode="singleTop" android:theme="@style/Theme.PageHarbor" />

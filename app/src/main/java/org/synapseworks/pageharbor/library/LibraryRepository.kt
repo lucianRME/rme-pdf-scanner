@@ -128,7 +128,7 @@ class LibraryRepository internal constructor(
         val fts = raw.toFtsPrefixQuery()
         return combine(
             if (fts == null) kotlinx.coroutines.flow.flowOf(emptyList()) else dao.observeDocumentSearch(fts, raw, OBSERVED_SEARCH_LIMIT),
-            if (fts == null) kotlinx.coroutines.flow.flowOf(emptyList()) else dao.observePageSearch(fts, OBSERVED_SEARCH_LIMIT),
+            if (fts == null) kotlinx.coroutines.flow.flowOf(emptyList()) else dao.observePageSearch(fts, OBSERVED_SEARCH_LIMIT, raw.librarySnippetAnchor()),
             dao.observeTagSearch(org.synapseworks.pageharbor.library.organization.LibraryTagRules.like(raw),OBSERVED_SEARCH_LIMIT),
         ) { documentRows, pageRows, tagRows ->
             (documentRows + tagRows + pageRows)
@@ -174,6 +174,7 @@ class LibraryRepository internal constructor(
             beforeModifiedAt,
             afterPageId,
             boundedLimit,
+            raw.librarySnippetAnchor(),
         )
         return rankedSearchHits(raw, documentRows, pageRows, boundedLimit,dao.tagSearchPage(org.synapseworks.pageharbor.library.organization.LibraryTagRules.like(raw),beforeModifiedAt,afterDocumentId,boundedLimit))
     }
@@ -188,7 +189,7 @@ class LibraryRepository internal constructor(
         val boundedLimit = limit.coerceIn(1, MAX_SEARCH_PAGE_SIZE)
         return combine(
             if (fts == null) kotlinx.coroutines.flow.flowOf(emptyList()) else dao.observeDocumentSearch(fts, raw, boundedLimit),
-            if (fts == null) kotlinx.coroutines.flow.flowOf(emptyList()) else dao.observePageSearch(fts, boundedLimit),
+            if (fts == null) kotlinx.coroutines.flow.flowOf(emptyList()) else dao.observePageSearch(fts, boundedLimit, raw.librarySnippetAnchor()),
             dao.observeTagSearch(org.synapseworks.pageharbor.library.organization.LibraryTagRules.like(raw),boundedLimit),
         ) { documentRows, pageRows, tagRows ->
             rankedSearchHits(raw, documentRows, pageRows, boundedLimit,tagRows)

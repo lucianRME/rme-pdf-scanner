@@ -29,13 +29,12 @@ internal fun Instrumentation.textFirstOffline(){
     fun confirm(){until{if(node{it.text?.toString()=="I checked the replacement and surrounding page."}!=null)true else{scroll();false}}
         until{if(activate(node{it.isCheckable&&!it.isChecked}))true else{scroll();false}}}
     fun replace(old:String,new:String){repeat(14){scroll(true);SystemClock.sleep(20)};until{val x=node{it.isEditable&&it.text?.toString()?.contains(old)==true};if(x!=null)x.performAction(Node.ACTION_SET_TEXT,Bundle().apply{putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,new)})else{scroll();false}}}
-    fun destination(){until{val x=node{it.contentDescription?.toString() in listOf("Show roots","Show navigation drawer")};x?.performAction(Node.ACTION_CLICK)==true};until{var x=node{n->if(n.text?.toString()!="Downloads")false else{var parent:Node?=n;var found=false;repeat(12){if(parent?.viewIdResourceName?.endsWith("/roots_list")==true)found=true;parent=parent?.parent};found}}
-            if(activate(x))true else{val roots=node{it.viewIdResourceName?.endsWith("/roots_list")==true};if(roots?.performAction(Node.ACTION_SCROLL_FORWARD)==false)roots.performAction(Node.ACTION_SCROLL_BACKWARD);false}};click("Save")}
+    val picker = org.synapseworks.pageharbor.workflow.WorkflowSystemUi(this)
     addMonitor(monitor)
     try{
         runOnMainSync{vm.onSavedForTest={saved=it}}
         textSmokeStage="reachable-input"
-        textSmokeStage="more";click("More");textSmokeStage="entry";click("Edit PDF text"){vm.state!=null};textSmokeStage="picker";click("Choose source PDF");textSmokeStage="load";until{vm.state?.phase==FormPhase.EDIT||vm.state?.message!=null};check(vm.state?.phase==FormPhase.EDIT)
+        textSmokeStage="tools";click(app.getString(org.synapseworks.pageharbor.R.string.navigation_tools));textSmokeStage="entry";click("Edit PDF text"){vm.state!=null};textSmokeStage="picker";click("Choose source PDF");textSmokeStage="load";until{vm.state?.phase==FormPhase.EDIT||vm.state?.message!=null};check(vm.state?.phase==FormPhase.EDIT)
         check(vm.document!!.runs.size==3)
         click("Page 1 · occurrence 2 · x 40, y 210");until{vm.selected==vm.document!!.runs[1].id}
         textSmokeStage="text-control"
@@ -43,13 +42,14 @@ internal fun Instrumentation.textFirstOffline(){
         textSmokeStage="review-and-prepare"
         click("Review replacement");until{vm.state?.phase==FormPhase.READY};check(vm.preview!=null&&!vm.state!!.confirmed);confirm();until{vm.state?.confirmed==true}
         textSmokeStage="actual-cancel"
-        click("Save edited PDF copy");until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
-        ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("input keyevent 4")).use{it.readBytes()};until{vm.state?.phase==FormPhase.READY};check(saved==null&&!vm.state!!.confirmed)
+        click("Save edited PDF copy")
+        picker.cancelDocumentSave(40000) { vm.state?.phase == FormPhase.DESTINATION }
+        check(vm.state?.phase == FormPhase.READY)
+        check(saved==null&&!vm.state!!.confirmed)
         textSmokeStage="actual-save"
-        confirm();until{vm.state?.confirmed==true};click("Save edited PDF copy");destination();until{saved!=null&&vm.state?.message=="PDF copy saved."}
+        confirm();until{vm.state?.confirmed==true};click("Save edited PDF copy");picker.saveToDownloads(40000);until{saved!=null&&vm.state?.message=="PDF copy saved."}
         val collected=File(app.getExternalFilesDir(null),"m24-evidence").apply{mkdirs()};File(collected,"m24-optimized-ui.pdf").writeBytes(app.contentResolver.openInputStream(saved!!)!!.use{it.readBytes()})
         check(MessageDigest.isEqual(before,MessageDigest.getInstance("SHA-256").digest(file.readBytes())))
-        android.provider.DocumentsContract.deleteDocument(app.contentResolver,saved!!);saved=null
         click("Return to edit");until{vm.state?.phase==FormPhase.EDIT};check(vm.state!!.review==null)
         // Engine coverage in the actual optimized package, using independently frozen expected values.
         textSmokeStage="independent-frozen-engine"
@@ -76,6 +76,10 @@ internal fun Instrumentation.textFirstOffline(){
                 try{FormDestination.write(source,copy,Uri.parse("content://synthetic/replacement"),{opened=true;null}){}}catch(e:FormException){refused=e.reason==FormFailure.SOURCE_CHANGED};check(refused&&!opened&&file.readText()=="NEW SOURCE");check(MessageDigest.isEqual(before,MessageDigest.getInstance("SHA-256").digest(retired.readBytes())))
             }finally{source.close()}
         }}
+        // Downloads updates MediaStore asynchronously on close. Retain the
+        // synthetic output through the engine checks before deleting its row.
+        check(android.provider.DocumentsContract.deleteDocument(app.contentResolver, saved!!))
+        saved = null
     }catch(t:Throwable){
         textSmokeStage+=":"+(vm.state?.phase?.name?:"closed")+":"+(FormFailure.entries.firstOrNull{it.message==vm.state?.message}?.name?:"none")
         runCatching{val evidence=File(app.getExternalFilesDir(null),"m24-evidence").apply{mkdirs()};val bitmap=uiAutomation.takeScreenshot();File(evidence,"m24-optimized-failure.png").outputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}

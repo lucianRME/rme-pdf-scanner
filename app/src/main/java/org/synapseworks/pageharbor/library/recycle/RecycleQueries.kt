@@ -42,6 +42,8 @@ abstract class RecycleQueries {
     protected abstract suspend fun restoreFromTrash(id:String,revision:Long):Int
     @Query("DELETE FROM library_documents WHERE document_id=:id AND library_state='TRASHED' AND trash_revision=:revision")
     protected abstract suspend fun deleteTrashedRow(id:String,revision:Long):Int
+    @Query("DELETE FROM document_date_reminders WHERE pageId IN (SELECT page_id FROM library_pages WHERE document_id=:id)")
+    protected abstract suspend fun cancelDocumentReminders(id:String)
     @Transaction open suspend fun trashSavedDocument(id:String,now:Long):LibraryDocumentEntity? {
         val row=recycleDocument(id)?:return null
         if(row.libraryState=="TRASHED")return row
@@ -49,6 +51,7 @@ abstract class RecycleQueries {
         recycleInsertMetadata(LibraryMetadataEntity(modifiedAtMillis=now))
         val revision=recycleRevision()+1
         insertDeletedIdentity(DeletedDocumentIdentity(id,id));markDeletedOrigins(id)
+        cancelDocumentReminders(id)
         check(moveToTrash(id,now,revision)==1);recycleBump(now)
         return recycleDocument(id)
     }

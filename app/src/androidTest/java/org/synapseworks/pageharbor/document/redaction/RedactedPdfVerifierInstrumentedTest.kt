@@ -344,6 +344,16 @@ class RedactedPdfVerifierInstrumentedTest {
     }
 
     @Test
+    fun ordinaryReadingTagsStayOutsideTheShareSafeAllowlist() = runBlocking {
+        val image = rasterJpeg("tagged", redacted = true)
+        val ordinary = searchablePdf(image, "ordinary-tagged", SAFE_TEXT, tags = true)
+        assertRejected(
+            verifier.verify(ordinary, textPolicy(ordinary, SAFE_TEXT)),
+            RedactedPdfVerificationFailure.FORBIDDEN_DOCUMENT_STRUCTURE,
+        )
+    }
+
+    @Test
     fun acceptsExactlyAllowlistedInvisibleType3TextAndRejectsSecretText() = runBlocking {
         val image = rasterJpeg("searchable", redacted = true)
         val safe = searchablePdf(image, "searchable-safe", SAFE_TEXT)
@@ -424,7 +434,7 @@ class RedactedPdfVerifierInstrumentedTest {
         return destination
     }
 
-    private fun searchablePdf(image: File, name: String, text: String): File = runBlocking {
+    private fun searchablePdf(image: File, name: String, text: String, tags: Boolean = false): File = runBlocking {
         val output = File(testRoot, "$name.pdf")
         val result = PdfBoxSearchablePdfGenerator(context).generate(
             SearchablePdfRequest(
@@ -449,6 +459,7 @@ class RedactedPdfVerifierInstrumentedTest {
                 ),
                 outputFile = output,
                 scratchDirectory = testRoot,
+                includeReadingTags = tags,
             ),
         )
         assertTrue("generation=$result", result is SearchablePdfGenerationResult.Success)

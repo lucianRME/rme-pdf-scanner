@@ -19,20 +19,22 @@ import org.synapseworks.pageharbor.image.*
 
 internal var workflowSmokeStage="start"
 internal class WorkflowSystemUi(private val instrumentation:Instrumentation) {
-    fun until(block:()->Boolean) { val end=SystemClock.uptimeMillis()+45000;while(SystemClock.uptimeMillis()<end){if(block())return;SystemClock.sleep(100)};error("Synthetic workflow validation timeout") }
+    fun until(timeoutMs: Long = 45000, block:()->Boolean) { val end=SystemClock.uptimeMillis()+timeoutMs;while(SystemClock.uptimeMillis()<end){if(block())return;SystemClock.sleep(100)};error("Synthetic workflow validation timeout") }
     fun node(predicate:(Node)->Boolean):Node? {
         if(android.os.Build.VERSION.SDK_INT>=34)instrumentation.uiAutomation.clearCache()
         val root=instrumentation.uiAutomation.rootInActiveWindow?:return null;val queue=java.util.ArrayDeque<Node>();queue.add(root);var count=0
         while(queue.isNotEmpty() && count++<2048) { val n=queue.removeFirst();if(predicate(n))return n;for(k in 0 until n.childCount)n.getChild(k)?.let(queue::addLast) };return null
     }
     var lastClick=""
-    fun click(text:String) {
+    fun click(text: String, prefix: Boolean = false, timeoutMs: Long = 45000) {
         workflowSmokeStage="control:$text"
         instrumentation.waitForIdleSync()
         instrumentation.uiAutomation.waitForIdle(100,5000)
-        fun matches(node:Node)=node.text?.toString()?.equals(text,true)==true || node.contentDescription?.toString()?.equals(text,true)==true
+        fun matchesLabel(value: CharSequence?): Boolean =
+            if (prefix) value?.startsWith(text) == true else value?.toString()?.equals(text, true) == true
+        fun matches(node: Node) = matchesLabel(node.text) || matchesLabel(node.contentDescription)
         var attempts=0
-        until {
+        until(timeoutMs) {
             // Refresh UiAutomation's retained disabled node after queue/review recomposition.
             if(android.os.Build.VERSION.SDK_INT>=34)instrumentation.uiAutomation.clearCache()
             val target=node(::matches)
@@ -52,6 +54,123 @@ internal class WorkflowSystemUi(private val instrumentation:Instrumentation) {
             }
         }
         SystemClock.sleep(180)
+    }
+    /** Back may only dismiss the IME. Conversely a missing window is not a
+     * request for another Back. Wait for the owner's actual cancellation result. */
+    fun cancelDocumentSave(timeoutMs: Long = 45000, pending: () -> Boolean) {
+        val automation = instrumentation.uiAutomation
+        val owner = instrumentation.targetContext.packageName
+        fun foreground() = automation.rootInActiveWindow?.packageName?.toString()
+        // Android delivers the picker result on the main thread. In particular,
+        // manualToken is cleared before consumeManual commits the PAUSED state.
+        // Observe the completed callback before the next assertion or Back.
+        fun awaitingResult(): Boolean {
+            var active = false
+            instrumentation.runOnMainSync { active = pending() }
+            return active
+        }
+        until(timeoutMs) { foreground()?.contains("documentsui") == true }
+        check(awaitingResult())
+        // A nested folder or an IME can consume Back. Return to a known root
+        // before cancelling. Never retry a picker Back while its result is in flight:
+        // the next event can reach the editor even while the old window is visible.
+        openDownloads(timeoutMs)
+        val info = automation.serviceInfo
+        val originalFlags = info.flags
+        try {
+            info.flags = originalFlags or
+                android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            automation.serviceInfo = info
+            fun keyboardVisible() = automation.windows.any {
+                it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
+            }
+            if (keyboardVisible()) {
+                back()
+                until(timeoutMs) { !keyboardVisible() || !awaitingResult() }
+            }
+            if (awaitingResult()) {
+                check(foreground()?.contains("documentsui") == true)
+                back()
+            }
+            until(timeoutMs) { !awaitingResult() && foreground() == owner }
+        } finally {
+            info.flags = originalFlags
+            automation.serviceInfo = info
+        }
+    }
+
+    /** DocumentsUI exposes the toolbar and the breadcrumb even behind the
+     * drawer. A label match alone can select the wrong Downloads node. */
+    private fun openDownloads(timeoutMs: Long, folder: String? = null) {
+        val automation = instrumentation.uiAutomation
+        val info = automation.serviceInfo
+        info.flags = info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        automation.serviceInfo = info
+
+        fun Node.inPicker() = isVisibleToUser && packageName?.toString()?.contains("documentsui") == true
+        fun drawerVisible() = node {
+            it.inPicker() && it.viewIdResourceName?.endsWith("/roots_list") == true
+        } != null
+        fun inDownloads() = node {
+            it.inPicker() && it.text?.toString() == "Files in Downloads" &&
+                it.viewIdResourceName?.endsWith("/header_title") == true
+        } != null
+        fun inRoots(item: Node): Boolean {
+            var parent = item.parent
+            while (parent != null) {
+                if (parent.viewIdResourceName?.endsWith("/roots_list") == true) return true
+                parent = parent.parent
+            }
+            return false
+        }
+        automation.waitForIdle(200, 3000)
+        until(timeoutMs) {
+            if (drawerVisible()) {
+                val row = node {
+                    it.inPicker() && it.text?.toString() == "Downloads" && inRoots(it)
+                } ?: return@until false
+                if (!row.refresh() || !row.inPicker() || !inRoots(row)) return@until false
+                val bounds = android.graphics.Rect()
+                row.getBoundsInScreen(bounds)
+                if (bounds.isEmpty) return@until false
+                // The selected root sometimes lacks ACTION_CLICK.
+                shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+            } else {
+                if (folder != null && node { it.inPicker() && it.text?.toString() == folder } != null) {
+                    return@until true
+                }
+                if (inDownloads()) return@until true
+                val open = node {
+                    it.inPicker() && it.contentDescription?.toString() in
+                        listOf("Show roots", "Show navigation drawer")
+                } ?: return@until false
+                if (!open.performAction(Node.ACTION_CLICK)) return@until false
+            }
+            automation.waitForIdle(200, 3000)
+            false
+        }
+    }
+
+    // The result callback clears the picker before starting the write.
+    // Sampling the two flags across that transition can report a false idle.
+    fun awaitSaveCompletion(isIdle: () -> Boolean) {
+        until {
+            var idle = false
+            instrumentation.runOnMainSync { idle = isIdle() }
+            idle
+        }
+    }
+
+    fun saveToDownloads(timeoutMs: Long = 45000) {
+        openDownloads(timeoutMs)
+        click("Save", timeoutMs = timeoutMs)
+    }
+
+    fun chooseDownloadsFolder(folder: String) {
+        openDownloads(45000, folder)
+        click(folder)
+        click("Use this folder")
+        click("Allow")
     }
     fun shell(command:String) { ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() } }
     fun back(){shell("input keyevent 4")}
@@ -74,7 +193,7 @@ internal fun Instrumentation.workflowSaveChecks(archival:Boolean=false) {
     fun clean(){vm.queue.data().jobs.forEach { vm.queue.keepExternalAndCancel(it.id);vm.queue.remove(it.id) };vm.queue.data().recipes.forEach { vm.queue.revoke(it.id);vm.queue.deleteRecipe(it.id) }}
     var captureOrdinal=0
     fun captureAndEnqueue():WorkflowJob {
-        click("Capture current document for review");ui.until{vm.review!=null && vm.preview!=null && !vm.busy}
+        click("Review document copy");ui.until{vm.review!=null && vm.preview!=null && !vm.busy}
         val r=vm.review!!;check(r.revision==session.documentRevision);check(r.captured.output.isFile);check(r.captured.bytes>0)
         if(captureOrdinal==0) {
             val image=requireNotNull(vm.preview);val cx=(image.width*.6).toInt();val cy=(image.height*.29).toInt();val darkest=(-3..3).flatMap { dy -> (-3..3).map { dx -> android.graphics.Color.red(image.getPixel(cx+dx,cy+dy)) } }.min();check(darkest<80)
@@ -85,7 +204,7 @@ internal fun Instrumentation.workflowSaveChecks(archival:Boolean=false) {
         vm.preview?.let { image -> File(evidence,"reviewed.png").outputStream().use{image.compress(Bitmap.CompressFormat.PNG,100,it)} }
         val shot=uiAutomation.takeScreenshot();try{File(evidence,"review-screen.png").outputStream().use{shot.compress(Bitmap.CompressFormat.PNG,100,it)}}finally{shot.recycle()}
         if(archival) { check(r.recipe.preset==WorkflowPreset.ARCHIVAL && !vm.archivalAccepted);click("Accept flattened archival copy");ui.until{vm.archivalAccepted} }
-        click("Enqueue reviewed copy");ui.until{vm.review==null && vm.data.jobs.isNotEmpty()};return vm.data.jobs.last()
+        click("Add to export queue");ui.until{vm.review==null && vm.data.jobs.isNotEmpty()};return vm.data.jobs.last()
     }
     try {
         onMain {
@@ -97,8 +216,8 @@ internal fun Instrumentation.workflowSaveChecks(archival:Boolean=false) {
         }
         // The installed session opens the document editor, whose entry is in More.
         // The library's separate Recipes toolbar is used by the Office-source test.
-        click("More");click("Local workflow recipes");click("Create recipe");if(archival)click("PDF/A-1b · image-only archival")
-        click("Choose approved local folder");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
+        click("More");click("Export presets");click("New preset");if (archival) { click("Rendered PDF"); click("PDF/A-1b · image-only archival") }
+        click("Filename and folder");click("Choose local folder");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
         click(folder);click("Use this folder");click("Allow")
         ui.until{vm.draft?.tree!=null};check(vm.queue.destination.localTree(vm.draft!!.tree!!))
         val chosenTree=vm.draft!!.tree!!;val chosenUri=android.net.Uri.parse(chosenTree)
@@ -106,11 +225,11 @@ internal fun Instrumentation.workflowSaveChecks(archival:Boolean=false) {
         val unicode=checkNotNull(android.provider.DocumentsContract.createDocument(app.contentResolver,parent,"application/pdf","Cafe\u0301.pdf"))
         check(vm.queue.destination.collision(chosenTree,"Café.pdf"));check(android.provider.DocumentsContract.deleteDocument(app.contentResolver,unicode))
         File(evidence,"provider.json").writeText("{\"authority\":\"com.android.externalstorage.documents\",\"primaryDescriptorLocal\":true,\"persistedReadWrite\":true,\"systemSignedProvider\":true,\"directoryIdentityCaptured\":true}")
-        click("Save recipe paused");click("Use / edit")
+        click("Save preset");click("Open preset")
         val first=captureAndEnqueue();val frozen=vm.queue.store.pdf(first.id).readBytes();check(!vm.data.recipes.single().enabled)
         check(original.contentEquals(source.readBytes()))
         onMain{check(session.rotatePageClockwise(1))}
-        click("Enable reviewed jobs");click("Run / retry frozen copy")
+        click("Enable queued exports");click("Save to folder")
         ui.until{vm.data.jobs.first().status==WorkflowStatus.SAVED};val saved=vm.data.jobs.first();targets+=saved.destination!!
         val output=app.contentResolver.openInputStream(android.net.Uri.parse(saved.destination))!!.use{it.readBytes()};check(frozen.contentEquals(output));check(!vm.queue.store.pdf(first.id).exists())
         File(evidence,"local.pdf").writeBytes(output)
@@ -130,12 +249,13 @@ internal fun Instrumentation.workflowSaveChecks(archival:Boolean=false) {
         // Native PDF bytes and names from a second explicit manual decision.
         onMain{clean();vm.create();vm.change(vm.draft!!.copy(custom="M30-$nonce",preset=if(archival)WorkflowPreset.ARCHIVAL else WorkflowPreset.NORMAL));vm.saveRecipe();vm.select(vm.data.recipes.single())}
         val manual=captureAndEnqueue();onMain{vm.enable(manual.recipeId,true)}
-        click("Choose manual Save (may be cloud)");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true};repeat(6){if(uiAutomation.rootInActiveWindow?.packageName?.toString()!=app.packageName){ui.back();SystemClock.sleep(450)}};ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()==app.packageName}
+        click("Choose where to save")
+        ui.cancelDocumentSave { vm.manualToken != null }
+        check(vm.visible && vm.manualToken == null)
         check(vm.queue.data().jobs.single().destination==null);check(vm.queue.data().recipes.single().nextCounter==2)
-        click("Choose manual Save (may be cloud)")
+        click("Choose where to save")
         ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
-        val drawer=ui.node{it.contentDescription?.toString()in listOf("Show roots","Show navigation drawer")};drawer?.performAction(Node.ACTION_CLICK)
-        click("Downloads");click("Save")
+        ui.saveToDownloads()
         ui.until{vm.data.jobs.single().status in setOf(WorkflowStatus.SAVED,WorkflowStatus.UNCERTAIN)};check(vm.data.jobs.single().status==WorkflowStatus.SAVED)
         val final=vm.data.jobs.single();targets+=final.destination!!;check(final.counter==1)
         File(evidence,"manual.pdf").writeBytes(app.contentResolver.openInputStream(android.net.Uri.parse(final.destination))!!.use{it.readBytes()})

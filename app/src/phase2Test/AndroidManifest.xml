@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:name="${foundingPilotApplication}">
         <provider android:name="org.synapseworks.pageharbor.workflow.WorkflowFaultProvider" android:authorities="${applicationId}.m30fault" android:exported="false" />
         <provider android:name="org.synapseworks.pageharbor.table.M22DocumentsProvider"
             android:authorities="${applicationId}.m22documents" android:exported="true"

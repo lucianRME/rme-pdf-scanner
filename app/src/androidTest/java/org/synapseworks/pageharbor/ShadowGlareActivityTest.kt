@@ -56,7 +56,7 @@ class ShadowGlareActivityTest {
         }
     }
     private fun open() {
-        if(compose.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty())compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText("Shadow & glare").performScrollTo().assertIsDisplayed().performClick()
     }
     private fun click(tag:String)=compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
@@ -104,7 +104,7 @@ class ShadowGlareActivityTest {
     }
     @Test fun filterChoiceOpensReviewWithoutMutatingTheDocument()=safe {
         val original=model().documentSession;val revision=model().documentRevision
-        compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText(app.getString(R.string.document_edit_filter)).performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Shadow & glare · Strong").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("shadow-level-3").assertIsSelected()
@@ -113,7 +113,7 @@ class ShadowGlareActivityTest {
     }
     @Test fun selectedPageBatchUsesApprovedVersionedFilterAndSingleBatchUndo()=safe {
         val original=model().documentSession;val revision=model().documentRevision
-        compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText("Edit selected pages").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("batch-range").performScrollTo().performTextReplacement("1,3")
         click("batch-select-range");repeat(8){click("batch-filter")}

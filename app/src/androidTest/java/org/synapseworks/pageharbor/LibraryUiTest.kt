@@ -81,8 +81,8 @@ class LibraryUiTest {
 
         composeTestRule.onNodeWithTag("tools-grid").performScrollToNode(hasText("Merge"))
         composeTestRule.onNodeWithText("Merge").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("tools-grid").performScrollToNode(hasText("Fit upload limit"))
-        composeTestRule.onNodeWithText("Fit upload limit").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tools-grid").performScrollToNode(hasText("Compress PDF"))
+        composeTestRule.onNodeWithText("Compress PDF").assertIsDisplayed()
     }
 
     @Test
@@ -98,8 +98,8 @@ class LibraryUiTest {
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.5f),
             ) { PageHarborApp(onManualScan = { cameraOpened = true }) }
         }
-        composeTestRule.onNodeWithText("Your local library is empty").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Scan or import a document.").assertDoesNotExist()
+        composeTestRule.onNodeWithText("No saved documents").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Scan or import, then choose Save to RME.").assertDoesNotExist()
         composeTestRule.onNodeWithTag("library-docked-scan-action").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Scan").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithText("Import").assertIsDisplayed()
@@ -122,6 +122,47 @@ class LibraryUiTest {
         composeTestRule.onNodeWithText("3 pages", substring = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Site notes").performClick()
         assertEquals("document-1", openedId)
+    }
+
+    @Test
+    fun reviewAndUnlinkPaperworkFromSavedDocumentMenu() {
+        val db = org.synapseworks.pageharbor.library.LibraryDatabase.get(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        val dao = db.libraryDao()
+        val token = java.util.UUID.randomUUID().toString().take(8) + "29"
+        val ids = listOf("receipt-$token","warranty-$token")
+        try {
+            kotlinx.coroutines.runBlocking {
+                for ((i,id) in ids.withIndex()) {
+                    val text = if (i==0) "Receipt\nSerial: REF-$token" else "Warranty\nS/N: REF-$token"
+                    dao.replaceDocument(
+                        org.synapseworks.pageharbor.library.LibraryDocumentEntity(documentId=id,title=id,createdAtMillis=1,
+                            modifiedAtMillis=1,pageCount=1,folderId=null,thumbnailRelativePath=null,ocrStatus="INDEXED",libraryState="ACTIVE"),
+                        listOf(org.synapseworks.pageharbor.library.LibraryPageEntity(pageId="$id-p",documentId=id,position=0,
+                            relativePath="$id.jpg",contentType="image/jpeg",sourceCategory="TEST",width=1,height=1,
+                            sourceByteCount=1,rotationDegrees=0,filterName="ORIGINAL",ocrText=text,ocrError=null,contentSha256="1".repeat(64))),"")
+                }
+            }
+            composeTestRule.setContent { PageHarborApp(libraryUiState=LibraryUiState(
+                documents=listOf(summary(ids.first(), "Test receipt", pageCount=1)))) }
+            composeTestRule.onNodeWithContentDescription("More actions for Test receipt").performClick()
+            composeTestRule.onNodeWithText("Related paperwork").performClick()
+            fun waitText(value: String) = composeTestRule.waitUntil(8000) {
+                composeTestRule.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty()
+            }
+            waitText("Link documents")
+            composeTestRule.onNodeWithText("Serial: REF-$token").assertIsDisplayed()
+            composeTestRule.onNodeWithText("S/N: REF-$token").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Link documents").performScrollTo().performClick()
+            waitText("Unlink")
+            composeTestRule.onNodeWithText("Done").performClick()
+            composeTestRule.onNodeWithContentDescription("More actions for Test receipt").performClick()
+            composeTestRule.onNodeWithText("Related paperwork").performClick()
+            waitText("Unlink")
+            composeTestRule.onNodeWithText("Unlink").performClick()
+            waitText("Link documents")
+            assertTrue(kotlinx.coroutines.runBlocking { dao.paperworkPartners(ids.first()).isEmpty() })
+        } finally { kotlinx.coroutines.runBlocking { ids.forEach { dao.deleteDocument(it) } } }
     }
 
     @Test
@@ -235,7 +276,7 @@ class LibraryUiTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Page 3 of 3").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Page 3 of 3").assertIsDisplayed()
     }
 
     @Test

@@ -76,9 +76,17 @@ class WorkflowActivityTest {
         val before=vm.draft!!.custom
         compose.runOnIdle { vm.titleSuggestion(org.synapseworks.pageharbor.ocr.OcrResult(listOf(org.synapseworks.pageharbor.ocr.OcrPageResult(0,"Northwind Supplies\nInvoice\nInvoice date: 2026-11-08")))) }
         assertNotNull(vm.suggestion);assertEquals(before,vm.draft!!.custom)
-        compose.onNodeWithText("Confirm suggested title").performScrollTo().performClick()
+        compose.onNodeWithText("Filename and folder").performScrollTo().performClick()
+        compose.onNodeWithText("Use suggested title").performScrollTo().performClick()
         assertNotEquals(before,vm.draft!!.custom)
-        compose.onNodeWithText(WorkflowPreset.OFFICE.label).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(WorkflowPreset.NORMAL.label).performScrollTo().performClick()
+        compose.onNodeWithText(WorkflowPreset.SEARCHABLE.label).assertExists()
+        if (WorkflowPreset.OFFICE.available) {
+            compose.onNodeWithText(WorkflowPreset.OFFICE.label).assertExists()
+        } else {
+            compose.onNodeWithText(WorkflowPreset.OFFICE.label).assertDoesNotExist()
+        }
+        compose.onNodeWithText(WorkflowPreset.SEARCHABLE.label).performClick()
         compose.runOnIdle { vm.saveRecipe() };assertFalse(vm.data.recipes.single().enabled)
     }
     @Test fun archivalFlatteningNeedsExplicitAcceptanceAndCancelledReviewResetsIt() {
@@ -89,7 +97,12 @@ class WorkflowActivityTest {
         compose.onNodeWithTag("archival-accept").performScrollTo().performClick()
         compose.onNodeWithTag("workflow-enqueue").assertIsEnabled()
         val old=vm.review!!.captured.directory
-        compose.onNodeWithText("Cancel capture").performScrollTo().performClick();assertFalse(old.exists());assertFalse(vm.archivalAccepted)
+        compose.onNodeWithContentDescription("Back").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertNull(vm.review)
+            assertFalse(old.exists())
+            assertFalse(vm.archivalAccepted)
+        }
         capture();assertFalse(vm.archivalAccepted);compose.onNodeWithTag("workflow-enqueue").performScrollTo().assertIsNotEnabled()
         compose.activityRule.scenario.recreate();compose.waitUntil { vm.review==null };assertFalse(vm.archivalAccepted);assertFalse(session.hasActiveDocumentSessionLeases())
     }

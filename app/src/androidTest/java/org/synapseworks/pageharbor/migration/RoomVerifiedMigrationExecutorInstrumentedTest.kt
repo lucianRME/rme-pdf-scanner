@@ -40,7 +40,7 @@ import org.synapseworks.pageharbor.backup.engine.LibraryBackupIdSource
 import org.synapseworks.pageharbor.backup.engine.LibraryBackupStoragePreflight
 import org.synapseworks.pageharbor.backup.engine.RoomLibraryBackupSnapshotSource
 import org.synapseworks.pageharbor.backup.format.BackupProducer
-import org.synapseworks.pageharbor.backup.format.RME_BACKUP_FORMAT_VERSION_V3
+import org.synapseworks.pageharbor.backup.format.RME_BACKUP_FORMAT_VERSION
 import org.synapseworks.pageharbor.backup.restore.FileRestoreStagingWorkspace
 import org.synapseworks.pageharbor.backup.restore.LibraryRestoreEngine
 import org.synapseworks.pageharbor.backup.restore.RestoreArchiveSource
@@ -444,7 +444,7 @@ class RoomVerifiedMigrationExecutorInstrumentedTest {
             ) as LibraryBackupCreationResult.Verified
             val backup = backupResult.artifact
             try {
-                assertEquals(RME_BACKUP_FORMAT_VERSION_V3, backup.manifest.formatVersion)
+                assertEquals(RME_BACKUP_FORMAT_VERSION, backup.manifest.formatVersion)
                 assertEquals(2, backup.manifest.summary.documentCount)
                 assertEquals(3, backup.manifest.summary.pageCount)
                 assertEquals(2, backup.manifest.summary.folderCount)

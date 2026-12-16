@@ -179,7 +179,7 @@ class BackBehaviorTest {
         pressBack()
         composeTestRule.onNodeWithText("Move from another scanner").assertIsDisplayed()
         composeTestRule.onNodeWithText("Data & backup").assertIsDisplayed()
-        composeTestRule.onNodeWithText("RME PDF Scanner").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Backup & restore").assertIsDisplayed()
     }
 
     @Test

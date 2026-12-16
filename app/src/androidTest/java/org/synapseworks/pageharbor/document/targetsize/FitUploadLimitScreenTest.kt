@@ -198,8 +198,8 @@ class FitUploadLimitScreenTest {
         composeRule.onNodeWithContentDescription("Next prepared page").performClick()
         composeRule.onNodeWithContentDescription("Prepared PDF preview, page 2 of 2")
             .assertIsDisplayed()
-        composeRule.onNodeWithText("Save").performScrollTo().assertIsEnabled()
-        composeRule.onNodeWithText("Share").assertIsEnabled()
+        composeRule.onNodeWithText("Export PDF").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithText("Share PDF").assertIsEnabled()
         composeRule.onNodeWithText("Change limit").assertIsEnabled()
     }
 
@@ -215,7 +215,7 @@ class FitUploadLimitScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Fit upload limit").assertIsDisplayed()
+        composeRule.onNodeWithText("Compress PDF").assertIsDisplayed()
         val statusLabel = composeRule.onNodeWithText("Support status").fetchSemanticsNode().boundsInRoot
         val statusValue = composeRule.onNodeWithText("Ready to check").fetchSemanticsNode().boundsInRoot
         assertTrue(statusLabel.bottom <= statusValue.top)

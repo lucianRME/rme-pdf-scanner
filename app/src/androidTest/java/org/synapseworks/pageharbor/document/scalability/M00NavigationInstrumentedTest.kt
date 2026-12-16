@@ -47,13 +47,13 @@ class M00NavigationInstrumentedTest {
         compose.setContent { PageHarborApp(
             scannerSpikeState = ScannerSpikeState.ResultSummary(1000, false, null), documentPages = pages,
         ) }
-        compose.onNodeWithText("Page 1 of 1000").performClick()
+        compose.onNodeWithContentDescription("Page 1 of 1000").performClick()
         compose.onNode(hasSetTextAction()).performTextReplacement("1001")
         compose.onNodeWithText("Go").assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextReplacement("1000")
         val jumpStarted = SystemClock.elapsedRealtimeNanos()
         compose.onNodeWithText("Go").performClick()
-        compose.onNodeWithText("Page 1000 of 1000").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Page 1000 of 1000").assertIsDisplayed()
         compose.waitForIdle()
         val jumpMillis = (SystemClock.elapsedRealtimeNanos() - jumpStarted) / 1_000_000L
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {

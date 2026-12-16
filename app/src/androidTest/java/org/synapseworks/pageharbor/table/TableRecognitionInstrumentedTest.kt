@@ -12,13 +12,24 @@ class TableRecognitionInstrumentedTest {
     private val i=InstrumentationRegistry.getInstrumentation();private val app=i.targetContext.applicationContext as Application
     @Test fun firstOfflineGridIsExactBeforeEditingWithRawAndCropEvidence(){
         check(app.packageName.endsWith(".phase2test"));assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,app.checkSelfPermission(android.Manifest.permission.INTERNET))
-        var closed=0;val bytes=TableTestImage.bytes(FrozenTables.optical)
+        // System fonts and even PNG encoders differ by API. Exercise the exact
+        // frozen PNG AND the device renderer with the same recognition contract.
+        val frozen = i.context.assets.open("m22/optical-original.png").use { it.readBytes() }
+        assertEquals("7db30aae9ce046030be064632add20351bba3594bbb8aab8c3ce3f31933e2805",
+            java.security.MessageDigest.getInstance("SHA-256").digest(frozen).joinToString("") { "%02x".format(it) })
+        checkUpright(frozen, "ordinary-frozen")
+        assertArrayEquals(i.context.assets.open("m22/optical-original.png").use { it.readBytes() }, frozen)
+        val rendered = TableTestImage.bytes(FrozenTables.optical)
+        checkUpright(rendered, "ordinary-upright")
+        assertArrayEquals(TableTestImage.bytes(FrozenTables.optical), rendered)
+    }
+    private fun checkUpright(bytes: ByteArray, label: String) {
+        var closed=0
         val result=TableRecognition.recognize({object:ByteArrayInputStream(bytes){override fun close(){closed++;super.close()}}})!!
-        TableOpticalEvidence.record(app,"ordinary-upright",result.grid,FrozenTables.optical)
+        TableOpticalEvidence.record(app,label,result.grid,FrozenTables.optical)
         assertEquals(FrozenTables.optical,result.grid.values());assertEquals(1,closed)
         assertEquals("BLUE B0OK",result.units.single{it.id==result.grid.rows[1][1].evidence.single()}.text)
         assertEquals(listOf("BLUE BOOK","BLUE BOOK"),result.grid.rows[1][1].readings.map{it.text});assertFalse(result.grid.rows.flatten().any{it.corrected})
-        assertArrayEquals(i.context.assets.open("m22/optical-original.png").use{it.readBytes()},bytes)
         assertTrue(result.units.all{it.bounds!=null});assertEquals(result.units.size,result.grid.rows.flatten().sumOf{it.evidence.size})
     }
     @Test fun rotatedInputsUseSharedUprightGeometryWithoutChangingGridOrder(){

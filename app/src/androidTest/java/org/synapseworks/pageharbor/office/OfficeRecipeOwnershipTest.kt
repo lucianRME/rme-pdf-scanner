@@ -36,11 +36,51 @@ class OfficeRecipeOwnershipTest {
     @Test fun unprovisionedReaderPreservesOfficeMetadataAndFiles() {
         org.junit.Assume.assumeFalse(BuildConfig.M35_OFFICE_ENABLED)
         val root=File(app.noBackupFilesDir,"office-reader-${UUID.randomUUID()}").apply{mkdirs()}
-        val id=UUID.randomUUID().toString();val file=File(root,"$id.pdf").apply{writeText("synthetic retained bytes")}
-        val metadata=File(root,"queue.json").apply{writeText("""{"version":5,"recipes":[{"id":"$id","version":1,"label":"Synthetic","preset":"OFFICE","template":"{custom}-{counter}","custom":"Synthetic","tree":null,"nextCounter":1}],"jobs":[],"grants":[]}""")}
-        val bytes=metadata.readBytes()
-        val store=WorkflowStore(root)
-        try { assertFalse(store.healthy);assertArrayEquals(bytes,metadata.readBytes());assertTrue(file.isFile) }
-        finally { store.close();root.deleteRecursively() }
+        try {
+            // A supported queue is readable even when its Office runtime is unavailable.
+            // Only a job owns the frozen file. A recipe alone cannot retain an orphan.
+            val recipe = WorkflowRecipe(UUID.randomUUID().toString(), label = "Synthetic", preset = WorkflowPreset.OFFICE)
+            val bytes = "synthetic retained bytes".toByteArray()
+            val job = WorkflowJob(
+                id = UUID.randomUUID().toString(), recipeId = recipe.id, recipeVersion = recipe.version,
+                name = "Synthetic.pdf", preset = recipe.preset, tree = null, revision = 1,
+                owner = "synthetic", duplicateKey = "fixture", capturedAt = "2026-01-01T00:00:00Z",
+                zone = "UTC", counter = 1, bytes = bytes.size.toLong(),
+                digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+                    .joinToString("") { "%02x".format(it) },
+                sourceGuards = listOf(WorkflowSourceGuard("content://synthetic/office", 1, 2)),
+            )
+            val expected = WorkflowData(listOf(recipe), listOf(job))
+            val writer = WorkflowStore(root)
+            try {
+                writer.pdf(job.id).writeBytes(bytes)
+                writer.commit(expected)
+            } finally { writer.close() }
+
+            val reader = WorkflowStore(root)
+            try {
+                assertTrue(reader.healthy)
+                assertFalse(reader.data.recipes.single().preset.available)
+                assertEquals(expected, reader.data)
+                assertArrayEquals(bytes, reader.pdf(job.id).readBytes())
+            } finally { reader.close() }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun unknownQueueVersionPreservesMetadataAndFiles() {
+        val root = File(app.noBackupFilesDir, "unknown-reader-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val file = File(root, "${UUID.randomUUID()}.pdf").apply { writeText("synthetic retained bytes") }
+            val metadata = File(root, "queue.json").apply {
+                writeText("""{"version":999,"recipes":[],"jobs":[],"grants":[]}""")
+            }
+            val bytes = metadata.readBytes()
+            val reader = WorkflowStore(root)
+            try {
+                assertFalse(reader.healthy)
+                assertArrayEquals(bytes, metadata.readBytes())
+                assertEquals("synthetic retained bytes", file.readText())
+            } finally { reader.close() }
+        } finally { root.deleteRecursively() }
     }
 }

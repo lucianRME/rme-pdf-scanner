@@ -175,7 +175,7 @@ class M04R8SmokeInstrumentation : Instrumentation() {
             } catch (failure: Throwable) {
                 failed++
                 // Never include exception messages, document data or paths in the result.
-                results.putString(name, "FAIL:" + failure.javaClass.simpleName + if(name == "workflowRecipes") ":"+org.synapseworks.pageharbor.workflow.workflowSmokeStage else if(name == "fingerRemoval") ":" + fingerRemovalSmokeStage else if(name == "objectRemoval") ":" + objectRemovalSmokeStage else if(name == "moire") ":" + moireSmokeStage else if(name == "creaseStain") ":" + creaseStainSmokeStage else if(name == "bleedThrough") ":" + bleedSmokeStage else if(name == "businessCard") ":" + cardSmokeStage else if(name == "receiptFirstOffline") ":" + receiptSmokeStage else if(name == "tableFirstOffline") ":" + tableSmokeStage else if(name == "visualFirstOffline") ":" + org.synapseworks.pageharbor.pdftext.visualSmokeStage else if(name == "textFirstOffline") ":" + org.synapseworks.pageharbor.pdftext.textSmokeStage else if(name == "formFirstOffline") ":" + org.synapseworks.pageharbor.forms.formSmokeStage else if(name == "reviewedXlsx") ":"+org.synapseworks.pageharbor.xlsx.xlsxSmokeStage else "")
+                results.putString(name, "FAIL:" + failure.javaClass.simpleName + if(name == "workflowRecipes") ":"+org.synapseworks.pageharbor.workflow.workflowSmokeStage else if(name == "fingerRemoval") ":" + fingerRemovalSmokeStage else if(name == "objectRemoval") ":" + objectRemovalSmokeStage else if(name == "moire") ":" + moireSmokeStage else if(name == "creaseStain") ":" + creaseStainSmokeStage else if(name == "bleedThrough") ":" + bleedSmokeStage else if(name == "businessCard") ":" + cardSmokeStage else if(name == "receiptFirstOffline") ":" + receiptSmokeStage else if(name == "tableFirstOffline") ":" + tableSmokeStage else if(name == "visualFirstOffline") ":" + org.synapseworks.pageharbor.pdftext.visualSmokeStage else if(name == "textFirstOffline") ":" + org.synapseworks.pageharbor.pdftext.textSmokeStage else if(name == "formFirstOffline") ":" + org.synapseworks.pageharbor.forms.formSmokeStage else if(name == "editableDocx") ":"+org.synapseworks.pageharbor.docx.docxSmokeStage else if(name == "reviewedXlsx") ":"+org.synapseworks.pageharbor.xlsx.xlsxSmokeStage else "")
             }
         }
         results.putInt("tests", selectedCases.size)
@@ -184,6 +184,29 @@ class M04R8SmokeInstrumentation : Instrumentation() {
     }
 
     /** Frozen known synthetic input only; baseline trace is isolated from production code. */
+    /** The live viewfinder and the permission fallback have different image actions. */
+    private fun chooseToolImage(
+        ui: org.synapseworks.pageharbor.workflow.WorkflowSystemUi,
+        cameraTitle: String,
+        fallbackLabel: String,
+        cameraPhase: () -> Boolean,
+    ) {
+        var live = false
+        runOnMainSync {
+            live = cameraPhase() &&
+                org.synapseworks.pageharbor.document.capture.CameraAccess.allowed(targetContext)
+        }
+        if (live) {
+            ui.until(40000) {
+                ui.node {
+                    it.isVisibleToUser && it.packageName?.toString() == targetContext.packageName &&
+                        it.text?.toString() == cameraTitle
+                } != null
+            }
+        }
+        ui.click(if (live) "Choose image" else fallbackLabel, timeoutMs = 40000)
+    }
+
     private var tableSmokeStage="fixture"
     private fun tableFirstOffline() {
         val app=targetContext.applicationContext as android.app.Application
@@ -194,12 +217,15 @@ class M04R8SmokeInstrumentation : Instrumentation() {
         org.synapseworks.pageharbor.table.TableOpticalEvidence.record(app,"optimized-upright",extraction.grid,expected)
         check(extraction.grid.values()==expected && extraction.grid.rows.flatten().none{it.corrected})
         check(extraction.units.single{it.id==extraction.grid.rows[1][1].evidence.single()}.text=="BLUE B0OK")
+        check(extraction.grid.rows[1][1].readings.map { it.text } == listOf("BLUE BOOK", "BLUE BOOK"))
         for(rotation in listOf(90,180,270)) {
+            tableSmokeStage="rotation-$rotation"
             val rotated=org.synapseworks.pageharbor.table.TableTestImage.bytes(expected,rotation)
             val result=checkNotNull(org.synapseworks.pageharbor.table.TableRecognition.recognize({ByteArrayInputStream(rotated)},rotation))
             org.synapseworks.pageharbor.table.TableOpticalEvidence.record(app,"optimized-rotation-$rotation",result.grid,expected)
             check(result.grid.values()==expected && result.grid.rows.flatten().none{it.corrected})
         }
+        tableSmokeStage="literal-controls"
         val literalExpected=org.synapseworks.pageharbor.table.FrozenLiteralTables.grid
         val literalBytes=org.synapseworks.pageharbor.table.TableTestImage.bytes(literalExpected)
         val literalPage=checkNotNull(org.synapseworks.pageharbor.businesscard.CardRecognition.recognizePage({ByteArrayInputStream(literalBytes)}))
@@ -230,41 +256,81 @@ class M04R8SmokeInstrumentation : Instrumentation() {
                 return null
             }
         }
-        fun lookup(predicate:(android.view.accessibility.AccessibilityNodeInfo)->Boolean):android.view.accessibility.AccessibilityNodeInfo? {
-            val root=uiAutomation.rootInActiveWindow ?: return null
-            if(root.packageName?.toString()!=targetContext.packageName)return null
-            val queue=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>();queue.add(root);var count=0
-            while(queue.isNotEmpty() && count++<1024){val node=queue.removeFirst();if(predicate(node))return node;for(index in 0 until node.childCount)node.getChild(index)?.let(queue::addLast)}
-            return null
-        }
+        val ui = org.synapseworks.pageharbor.workflow.WorkflowSystemUi(this)
+        fun lookup(predicate: (android.view.accessibility.AccessibilityNodeInfo) -> Boolean) =
+            ui.node { it.packageName?.toString() == app.packageName && predicate(it) }
         fun until(condition:()->Boolean){val end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(40);while(System.nanoTime()<end){if(condition())return;Thread.sleep(100)};error("Table workflow timeout")}
         fun activate(node:android.view.accessibility.AccessibilityNodeInfo?):Boolean {var current=node;repeat(6){val n=current ?: return false;if(n.isClickable && n.isEnabled)return n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);current=n.parent};return false}
         fun scroll(){lookup{node->val r=android.graphics.Rect();node.getBoundsInScreen(r);node.isScrollable&&r.height()>r.width()}?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)}
-        fun click(text:String){until{if(activate(lookup{it.text?.toString()==text||it.contentDescription?.toString()==text}))true else{scroll();false}}}
+        fun click(text: String) = ui.click(text, timeoutMs = 40000)
         fun confirm(){until{if(activate(lookup{it.isCheckable&&!it.isChecked}))true else{scroll();false}}}
         addMonitor(monitor)
         try {
-            tableSmokeStage="more-entry";click(app.getString(R.string.navigation_more));tableSmokeStage="table-entry";click("Extract table")
-            tableSmokeStage="registered-image";click("Choose table image");until{model.state?.phase==org.synapseworks.pageharbor.table.TablePhase.EDIT};check(images.get()==1);check(model.state!!.grid.values()==expected && model.state!!.grid.rows.flatten().none{it.corrected})
+            tableSmokeStage="tools-entry";click(app.getString(R.string.navigation_tools));tableSmokeStage="table-entry";click("Extract table")
+            tableSmokeStage="registered-image"
+            until { model.state != null }
+            chooseToolImage(ui, "Extract table", "Choose table image") {
+                model.state?.phase == org.synapseworks.pageharbor.table.TablePhase.CAMERA
+            }
+            tableSmokeStage="registered-ocr";until{model.state?.phase==org.synapseworks.pageharbor.table.TablePhase.EDIT};check(images.get()==1);check(model.state!!.grid.values()==expected && model.state!!.grid.rows.flatten().none{it.corrected})
             tableSmokeStage="untouched-review";click("Review CSV grid");until{model.state?.phase==org.synapseworks.pageharbor.table.TablePhase.REVIEW};confirm();until{model.state?.confirmed==true};click("Save CSV");until{model.state?.problem=="CSV saved."}
             check(model.state!!.grid.values()==expected && model.state!!.grid.rows.flatten().none{it.corrected})
             File(app.cacheDir,"m22-automatic-optimized.csv").writeBytes(app.contentResolver.openInputStream(uri)!!.use{it.readBytes()})
             File(app.cacheDir,"m22-automatic-optimized-expected.json").writeText(org.json.JSONArray(expected).toString())
             click("Correct grid");until{model.state?.phase==org.synapseworks.pageharbor.table.TablePhase.EDIT}
-            repeat(12){lookup{node->val r=android.graphics.Rect();node.getBoundsInScreen(r);node.isScrollable&&r.height()>r.width()}?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);Thread.sleep(50)}
-            val originalItem=model.state!!.grid.values()[1][1]
+            val originalItem = model.state!!.grid.values()[1][1]
+            // On older Android versions the cached node can still describe a
+            // read-only review label after Correct grid. Refresh the hierarchy
+            // before testing editability, including after scrolling a lazy row.
+            fun replaceCell(before: String, after: String, column: Int) {
+                val automation = uiAutomation
+                var forward = false
+                until {
+                    waitForIdleSync()
+                    automation.waitForIdle(200, 3000)
+                    if (android.os.Build.VERSION.SDK_INT >= 34) automation.clearCache()
+                    val root = automation.rootInActiveWindow ?: return@until false
+                    val queue = java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+                    queue.add(root)
+                    var list: android.view.accessibility.AccessibilityNodeInfo? = null
+                    while (queue.isNotEmpty()) {
+                        val item = queue.removeFirst()
+                        if (!item.refresh() || item.packageName?.toString() != app.packageName) continue
+                        for (index in 0 until item.childCount) item.getChild(index)?.let(queue::addLast)
+                        if (!item.isVisibleToUser) continue
+                        if (item.isEditable && item.text?.toString() == before) {
+                            check(item.isEnabled && item.actionList.contains(
+                                android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT
+                            ))
+                            return@until item.performAction(
+                                android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,
+                                Bundle().apply {
+                                    putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, after)
+                                },
+                            )
+                        }
+                        if (item.text?.toString() == "Extract table") forward = true
+                        if (item.isScrollable && list == null) {
+                            val bounds = android.graphics.Rect()
+                            item.getBoundsInScreen(bounds)
+                            if (bounds.height() > bounds.width()) list = item
+                        }
+                    }
+                    val moved = list?.performAction(
+                        if (forward) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                        else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                    )
+                    if (moved == false) forward = !forward
+                    false
+                }
+                until { model.state?.grid?.values()?.get(1)?.get(column) == after }
+            }
             tableSmokeStage="actual-cell-correction"
-            until{val node=lookup{it.isEditable&&it.text?.toString()=="0012"};if(node!=null)node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply{putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"0099")})else{scroll();false}}
-            until{model.state?.grid?.values()?.get(1)?.get(0)=="0099"}
-            waitForIdleSync()
+            replaceCell("0012", "0099", 0)
             tableSmokeStage="actual-ocr-to-manual"
-            var itemNode:android.view.accessibility.AccessibilityNodeInfo?=null
-            until{val node=lookup{it.isEditable&&it.text?.toString()?.contains(originalItem)==true};if(node!=null){itemNode=node;node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply{putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"MANUAL O0")})}else{scroll();false}}
-            until{model.state?.grid?.values()?.get(1)?.get(1)=="MANUAL O0"}
-            waitForIdleSync()
+            replaceCell(originalItem, "MANUAL O0", 1)
             tableSmokeStage="actual-ocr-restore"
-            until{val node=itemNode?.takeIf{it.refresh()}?:lookup{it.isEditable&&it.text?.toString()?.contains("MANUAL O0")==true};node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply{putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,expected[1][1])})==true}
-            until{model.state?.grid?.values()?.get(1)?.get(1)==expected[1][1]}
+            replaceCell("MANUAL O0", expected[1][1], 1)
             tableSmokeStage="actual-review";click("Review CSV grid");until{model.state?.phase==org.synapseworks.pageharbor.table.TablePhase.REVIEW}
             tableSmokeStage="actual-confirm";confirm();until{model.state?.confirmed==true}
             tableSmokeStage="registered-save";click("Save CSV");until{model.state?.problem=="CSV saved."}
@@ -315,29 +381,13 @@ class M04R8SmokeInstrumentation : Instrumentation() {
         val file=File(app.cacheDir,"m21-optimized-synthetic.png")
         fun waitFor(condition:()->Boolean) { val end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(40)
             while(System.nanoTime()<end) { if(condition()) return;Thread.sleep(100) };error("Receipt workflow timeout") }
-        // Traverse Compose virtual accessibility nodes, as UiAutomator does. The provider's
-        // direct text search returned no More match despite the visible, clickable tree.
-        fun findText(text:String): android.view.accessibility.AccessibilityNodeInfo? {
-            val root=uiAutomation.rootInActiveWindow ?: return null
-            if(root.packageName?.toString()!=targetContext.packageName) return null
-            val pending=java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>();pending.add(root)
-            var visited=0
-            while(pending.isNotEmpty() && visited++<512) {
-                val node=pending.removeFirst()
-                if(node.text?.toString()?.contains(text)==true || node.contentDescription?.toString()?.contains(text)==true) return node
-                for(index in 0 until node.childCount) node.getChild(index)?.let(pending::addLast)
-            }
-            return null
-        }
-        fun clickText(text:String) { waitFor {
-            var current=findText(text);var clicked=false
-            repeat(5) { if(!clicked && current!=null) { if(current!!.isClickable) clicked=current!!.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) else current=current!!.parent } }
-            clicked
-        } }
         try {
             file.writeBytes(bytes)
-            receiptSmokeStage="more-entry"
-            clickText(app.getString(R.string.navigation_more));receiptSmokeStage="receipt-entry";clickText("Extract receipt")
+            receiptSmokeStage="tools-entry"
+            val tools = org.synapseworks.pageharbor.workflow.WorkflowSystemUi(this)
+            tools.click(app.getString(R.string.navigation_tools), timeoutMs = 40000)
+            receiptSmokeStage="receipt-entry"
+            tools.click("Extract receipt", timeoutMs = 40000)
             lateinit var model:org.synapseworks.pageharbor.receipt.ReceiptViewModel
             receiptSmokeStage="workflow-image-picker"
             runOnMainSync { model=activity.receipt;check(model.state!=null) }
@@ -349,15 +399,33 @@ class M04R8SmokeInstrumentation : Instrumentation() {
                 }
             }
             addMonitor(picker)
-            try { clickText("Choose receipt image");waitFor { model.state?.phase==org.synapseworks.pageharbor.receipt.ReceiptPhase.EDIT } }
-            finally { removeMonitor(picker) }
+            try {
+                chooseToolImage(tools, "Scan receipt", "Choose receipt image") {
+                    model.state?.phase == org.synapseworks.pageharbor.receipt.ReceiptPhase.CAMERA
+                }
+                receiptSmokeStage="workflow-ocr"
+                waitFor { model.state?.phase==org.synapseworks.pageharbor.receipt.ReceiptPhase.EDIT }
+            } finally { removeMonitor(picker) }
             receiptSmokeStage="workflow-fields-correction"
             runOnMainSync { val state=model.state!!;check(state.draft.normalized(state.rules)==expected)
                 model.edit(state.owner,state.epoch,org.synapseworks.pageharbor.receipt.ReceiptField.TOTAL,"13.20");model.review(state.owner,state.epoch)
                 check(model.state!!.reviewed!![org.synapseworks.pageharbor.receipt.ReceiptField.TOTAL]=="13.20")
                 check(model.state!!.extraction!!.fields.getValue(org.synapseworks.pageharbor.receipt.ReceiptField.TOTAL).candidates.single().raw=="12.00") }
             receiptSmokeStage="review-presentation"
-            waitFor { findText("Reviewed receipt")!=null }
+            // The review heading is above the fields. Scrolling forward while
+            // the edit form is recomposing can move the heading out of view.
+            waitForIdleSync()
+            uiAutomation.waitForIdle(100, 5000)
+            waitFor {
+                val heading = tools.node {
+                    it.isVisibleToUser && it.text?.toString() == "Reviewed receipt — temporary"
+                }
+                if (heading == null) {
+                    tools.node { it.isVisibleToUser && it.isScrollable }
+                        ?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                }
+                heading != null
+            }
             receiptSmokeStage="background-clear"
             runOnMainSync { model.background(false);check(model.state!!.draft.values.isEmpty());model.setActive(true);model.close() }
         } finally { file.delete();runOnMainSync { activity.receipt.close();activity.finish() } }
@@ -505,7 +573,7 @@ class M04R8SmokeInstrumentation : Instrumentation() {
         val database = Room.inMemoryDatabaseBuilder(targetContext, LibraryDatabase::class.java).build()
         try {
             database.openHelper.readableDatabase.query("PRAGMA user_version").use {
-                check(it.moveToFirst() && it.getInt(0) == 10)
+                check(it.moveToFirst() && it.getInt(0) == 12)
             }
             database.libraryDao()
         } finally {

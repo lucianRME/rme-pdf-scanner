@@ -53,14 +53,16 @@ class OcrLinkedScanTest {
             assertEquals(androidx.compose.ui.graphics.Color.White, pixels[x,firstY])
             page.performTouchInput { doubleClick(center) }
             compose.waitForIdle()
-            val zoom = page.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+            // The page announces its identity. The separate zoom control owns the transform.
+            val zoomControl = "Page zoom"
+            val zoom = compose.onNodeWithContentDescription(zoomControl).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
             assertTrue(zoom.contains("200"))
             compose.onNodeWithText("Text").performClick()
             compose.onNodeWithText("Copy text").performClick()
             assertEquals(result.plainText, copied)
             compose.onNodeWithText("Scan").performClick()
             compose.waitUntil(10000) {
-                compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().singleOrNull()
+                compose.onAllNodesWithContentDescription(zoomControl).fetchSemanticsNodes().singleOrNull()
                     ?.config?.getOrElse(SemanticsProperties.StateDescription) { "" } == zoom
             }
         } finally { file.delete() }

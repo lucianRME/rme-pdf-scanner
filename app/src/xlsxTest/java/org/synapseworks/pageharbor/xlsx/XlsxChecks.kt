@@ -50,7 +50,7 @@ internal fun Instrumentation.xlsxSaveChecks() {
     }
     try {
         xlsxSmokeStage="navigation"
-        main{vm.close();receipt.close();table.close()};ui.click("More");ui.click("Extract receipt");ui.until{receipt.state!=null}
+        main{vm.close();receipt.close();table.close()};ui.click("Tools");ui.click("Extract receipt");ui.until{receipt.state!=null}
         main{receipt.manual();val s=receipt.state!!;receipt.edit(s.owner,s.epoch,ReceiptField.MERCHANT,"Synthetic shop");receipt.edit(s.owner,s.epoch,ReceiptField.CURRENCY,"EUR");receipt.edit(s.owner,s.epoch,ReceiptField.TOTAL,"12.50");receipt.review(s.owner,s.epoch)}
         ui.click("Export reviewed workbook");ui.until{vm.visible&&vm.book.expenses.size==1}
         main{vm.confirmExpense(0,true);vm.review(true)};ui.click("Generate reviewed XLSX");ui.until{vm.prepared!=null&&!vm.busy};check(vm.prepared!!.book.expenses.single().amount=="12.50")
@@ -58,12 +58,13 @@ internal fun Instrumentation.xlsxSaveChecks() {
         File(evidence,"m22-automatic.json").writeText(org.json.JSONObject().put("automaticGrid",org.json.JSONArray(table.state!!.extraction!!.grid.values().map{org.json.JSONArray(it)})).put("reviewedGrid",org.json.JSONArray(captured.grid.values().map{org.json.JSONArray(it)})).put("correctedCells",captured.grid.rows.flatten().count{it.corrected}).put("sourceIdentityVerified",true).toString())
         main{table.correct();val s=table.state!!;table.edit(s.owner,s.epoch,s.grid.rows.first().first().id,"Later change")};check(vm.prepared===prepared&&vm.prepared!!.file.readBytes().contentEquals(bytes))
         xlsxSmokeStage="cancel-picker"
-        ui.click("Save separate XLSX");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true};var backs=0
-        ui.until{val p=uiAutomation.rootInActiveWindow?.packageName?.toString();if(!vm.picker&&p==app.packageName)true else{if(vm.picker&&p?.contains("documentsui")==true&&backs++<8){ui.back();SystemClock.sleep(400)};false}};check(vm.prepared===prepared)
+        ui.click("Save separate XLSX")
+        ui.cancelDocumentSave { vm.picker }
+        check(vm.visible && vm.prepared === prepared)
         xlsxSmokeStage="save-picker"
-        ui.click("Save separate XLSX");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
-        ui.node{it.contentDescription?.toString()in listOf("Show roots","Show navigation drawer")}?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
-        ui.until{ui.node{it.text?.toString()=="Downloads"}!=null};val b=android.graphics.Rect();ui.node{it.text?.toString()=="Downloads"}!!.getBoundsInScreen(b);ui.shell("input tap ${b.centerX()} ${b.centerY()}");ui.click("Save");ui.until{!vm.busy&&!vm.picker}
+        ui.click("Save separate XLSX")
+        ui.saveToDownloads()
+        ui.awaitSaveCompletion { !vm.busy && !vm.picker }
         check(vm.message?.startsWith("Separate XLSX saved")==true);val saved=checkNotNull(vm.savedDestination);check(app.contentResolver.openInputStream(saved)!!.use{it.readBytes()}.contentEquals(bytes));File(evidence,"actual-save.xlsx").writeBytes(bytes);check(android.provider.DocumentsContract.deleteDocument(app.contentResolver,saved))
         xlsxSmokeStage="faults"
         fun destination():Uri {val u=WorkflowFaultProvider.reset(app,vm.name);WorkflowFaultProvider.mime=XLSX_MIME;return u}

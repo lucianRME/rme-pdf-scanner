@@ -85,7 +85,7 @@ class OcrFirstRunResultInstrumentedTest {
                 )
             }
 
-            composeRule.onNodeWithContentDescription("OCR").performClick()
+            composeRule.onNodeWithText("OCR").performClick()
             composeRule.onNodeWithText("Text recognition language").assertIsDisplayed()
             composeRule.onNodeWithText("Latin").performClick()
             composeRule.onNodeWithText("Recognize text").performClick()
@@ -100,7 +100,7 @@ class OcrFirstRunResultInstrumentedTest {
             assertEquals(1, recognitionCount.get())
 
             composeRule.onNodeWithContentDescription("Back").performClick()
-            composeRule.onNodeWithContentDescription("OCR").assertIsDisplayed()
+            composeRule.onNodeWithText("OCR").assertIsDisplayed()
         } finally {
             composeRule.runOnUiThread { composeRule.activity.discardForTest() }
             source.delete()
@@ -108,7 +108,7 @@ class OcrFirstRunResultInstrumentedTest {
     }
 
     @Test
-    fun scannedMultiPageFirstRecognitionImmediatelyShowsBothPages() {
+    fun firstRecognitionOpensOnSelectedScanPageAndKeepsBothPages() {
         val sources = listOf(createSyntheticJpeg("scan-page-1"), createSyntheticJpeg("scan-page-2"))
         val recognitionCount = AtomicInteger(0)
         val terminal = CountDownLatch(1)
@@ -134,15 +134,22 @@ class OcrFirstRunResultInstrumentedTest {
                 composeRule.activity.installDocumentSessionForTest(
                     unsavedSession(sources, DocumentSourceCategory.SCAN),
                 )
-                composeRule.activity.recognizeTextForTest(OcrScript.LATIN)
             }
+
+            composeRule.onNodeWithContentDescription("Next page").performClick()
+            composeRule.onNodeWithText("OCR").performClick()
+            composeRule.onNodeWithText("Latin").performClick()
+            composeRule.onNodeWithText("Recognize text").performClick()
 
             assertTrue("OCR completion was not delivered", terminal.await(10, TimeUnit.SECONDS))
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 composeRule.activity.sessionScreenForTest() == PageHarborScreen.OcrResult
             }
+            assertEquals(1, composeRule.activity.selectedOcrPageForTest())
+            composeRule.onNodeWithText(secondText).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Previous page").performClick()
             composeRule.onNodeWithText(firstText).performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Next page").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Next page").performClick()
             composeRule.onNodeWithText(secondText).performScrollTo().assertIsDisplayed()
             assertEquals(1, recognitionCount.get())
         } finally {
@@ -322,7 +329,7 @@ class OcrFirstRunResultInstrumentedTest {
             )
 
             composeRule.onNodeWithContentDescription("Back").performClick()
-            composeRule.onNodeWithContentDescription("OCR").performClick()
+            composeRule.onNodeWithText("OCR").performClick()
             composeRule.onNodeWithText("Review text").assertIsDisplayed()
             composeRule.onNodeWithText(recognizedText).assertIsDisplayed()
             assertEquals("Existing OCR must not run recognition again", 1, recognitionCount.get())

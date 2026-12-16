@@ -12,6 +12,8 @@ abstract class OrganizationQueries : org.synapseworks.pageharbor.library.recycle
     abstract fun observeTags():Flow<List<LibraryTagEntity>>
     @Query("SELECT * FROM library_tags ORDER BY tag_id LIMIT 257")
     abstract suspend fun organizationTags():List<LibraryTagEntity>
+    @Query("SELECT t.* FROM library_tags t JOIN library_document_tags a ON a.tag_id=t.tag_id WHERE a.document_id=:id ORDER BY t.tag_id LIMIT 33")
+    abstract suspend fun tagsForHandoff(id: String): List<LibraryTagEntity>
     @Query("SELECT * FROM library_tags WHERE tag_id=:id")
     abstract suspend fun organizationTag(id:String):LibraryTagEntity?
     @Query("SELECT * FROM library_tags WHERE normalized_name=:key")
@@ -27,8 +29,8 @@ abstract class OrganizationQueries : org.synapseworks.pageharbor.library.recycle
     @Query("SELECT tag_id FROM library_document_tags WHERE document_id=:id ORDER BY tag_id LIMIT 33")
     abstract suspend fun documentTagIds(id:String):List<String>
     /** At most256 document rows /8192 links from the snapshot's existing keyset batch. */
-    @Query("SELECT a.* FROM library_document_tags a JOIN library_documents d ON d.document_id=a.document_id WHERE d.library_state='ACTIVE' AND d.row_id>:afterRowId AND d.row_id<=:throughRowId ORDER BY d.row_id,a.tag_id LIMIT 8193")
-    abstract suspend fun backupDocumentTagsPage(afterRowId:Long,throughRowId:Long):List<LibraryDocumentTagEntity>
+    @Query("SELECT a.* FROM library_document_tags a JOIN library_documents d ON d.document_id=a.document_id WHERE d.library_state='ACTIVE' AND (:onlyDocument IS NULL OR d.document_id=:onlyDocument) AND d.row_id>:afterRowId AND d.row_id<=:throughRowId ORDER BY d.row_id,a.tag_id LIMIT 8193")
+    abstract suspend fun backupDocumentTagsPage(afterRowId: Long, throughRowId: Long, onlyDocument: String? = null):List<LibraryDocumentTagEntity>
     @Insert(onConflict=OnConflictStrategy.IGNORE)
     protected abstract suspend fun insertAssignment(row:LibraryDocumentTagEntity):Long
     @Query("DELETE FROM library_document_tags WHERE document_id=:documentId AND tag_id=:tagId")

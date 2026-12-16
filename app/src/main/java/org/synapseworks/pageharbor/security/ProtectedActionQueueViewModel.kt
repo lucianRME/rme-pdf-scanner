@@ -2,6 +2,10 @@ package org.synapseworks.pageharbor.security
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.synapseworks.pageharbor.quickactions.QuickScan
 import androidx.lifecycle.ViewModel
 import org.synapseworks.pageharbor.migration.workflow.MigrationPickerRequest
 import org.synapseworks.pageharbor.portability.workflow.PortabilityPickerRequest
@@ -14,6 +18,13 @@ import org.synapseworks.pageharbor.portability.workflow.PortabilityPickerRequest
  */
 class ProtectedActionQueueViewModel : ViewModel() {
     private val pending = ArrayDeque<PendingProtectedAction>()
+
+    // Keep at most one launcher request. An incoming share or picker result takes priority.
+    internal var scan by mutableStateOf<PendingProtectedAction.Scan?>(null)
+        private set
+    internal var documentConflict by mutableStateOf(false)
+
+    internal fun takeScan() = scan.also { scan = null }
     private val inboundFingerprints = mutableSetOf<String>()
     private var launchedPortabilityPicker: PortabilityPickerRequest? = null
     private var launchedMigrationPicker: MigrationPickerRequest? = null
@@ -22,6 +33,11 @@ class ProtectedActionQueueViewModel : ViewModel() {
 
     @Synchronized
     internal fun enqueue(action: PendingProtectedAction) {
+        if (action is PendingProtectedAction.Scan) {
+            if (pending.isEmpty() && scan == null && !documentConflict) scan = action
+            return
+        }
+        scan = null
         if (action is PendingProtectedAction.InboundIntent) {
             if (!inboundFingerprints.add(action.fingerprint)) return
         }
@@ -100,6 +116,8 @@ class ProtectedActionQueueViewModel : ViewModel() {
 }
 
 internal sealed interface PendingProtectedAction {
+    data class Scan(val target: QuickScan) : PendingProtectedAction
+
     data class ScannerResult(val resultCode: Int, val data: Intent?) : PendingProtectedAction
 
     data class ImportDocuments(val uris: List<Uri>) : PendingProtectedAction

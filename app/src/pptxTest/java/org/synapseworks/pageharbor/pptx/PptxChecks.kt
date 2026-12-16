@@ -104,6 +104,7 @@ internal fun Instrumentation.pptxSaveChecks() {
     fun idle(){ui.until{!vm.busy}}
     fun reviewGenerate() {main{vm.rename("M34-$nonce.pptx");vm.compare(false)};idle();ui.until{vm.previewReady};main{vm.review(true);vm.generate()};ui.until{vm.prepared!=null&&!vm.busy}}
     fun open(){main{vm.foreground(true);vm.open(session.documentSession,session.documentRevision,session.documentOwnerToken,{true},{},{null})};ui.until{vm.capture!=null&&vm.preview!=null&&!vm.busy};reviewGenerate()}
+    var savedCopy: android.net.Uri? = null
     try {
         pptxSmokeStage="install-appearance"
         main {
@@ -121,8 +122,13 @@ internal fun Instrumentation.pptxSaveChecks() {
         ui.until{val p=uiAutomation.rootInActiveWindow?.packageName?.toString();if(!vm.picker&&p==app.packageName)true else{if(vm.picker&&p?.contains("documentsui")==true&&backs++<8){ui.back();SystemClock.sleep(400)};false}};check(vm.prepared===prepared)
         pptxSmokeStage="actual-picker-save";ui.click("Save separate PPTX");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
         ui.node{it.contentDescription?.toString()in listOf("Show roots","Show navigation drawer")}?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
-        pptxDownloads(ui);ui.click("Save");ui.until{!vm.busy&&!vm.picker}
-        check(vm.message?.startsWith("Separate PPTX saved")==true);val saved=vm.savedDestination!!;check(app.contentResolver.openInputStream(saved)!!.use{it.readBytes()}.contentEquals(bytes));File(evidence,"actual-save.pptx").writeBytes(bytes);check(android.provider.DocumentsContract.deleteDocument(app.contentResolver,saved))
+        pptxDownloads(ui);ui.click("Save")
+        ui.awaitSaveCompletion { !vm.busy && !vm.picker }
+        check(vm.message?.startsWith("Separate PPTX saved")==true)
+        val saved = vm.savedDestination!!
+        savedCopy = saved
+        check(app.contentResolver.openInputStream(saved)!!.use { it.readBytes() }.contentEquals(bytes))
+        File(evidence,"actual-save.pptx").writeBytes(bytes)
         pptxSmokeStage="provider-faults"
         fun destination():Uri{val u=WorkflowFaultProvider.reset(app,vm.name);WorkflowFaultProvider.mime=PPTX_MIME;return u}
         var target=destination();main{check(vm.beginSave()!=null);vm.destination(null)};check(WorkflowFaultProvider.opened==0);main{vm.destination(target)};check(WorkflowFaultProvider.opened==0)
@@ -140,6 +146,20 @@ internal fun Instrumentation.pptxSaveChecks() {
         File(evidence,"save-checks.json").writeText("{\"actualNavigation\":true,\"sourceSnapshotFrozen\":true,\"actualSaveAndCancel\":true,\"sourceAlias\":true,\"providerFailures\":true,\"lockBeforeFirstChunk\":true,\"staleCallback\":true,\"recreationDiscard\":true,\"shareReadGrant\":true,\"originalBytesExact\":true,\"manualNativeReview\":true,\"markedEditableDeclined\":true,\"appearanceEditsPresentForInspection\":true}")
         pptxSmokeStage="complete"
     }catch(t:Throwable){File(evidence,"failure-stage.txt").writeText(pptxSmokeStage+"\n"+ui.lastClick+"\n"+vm.message);val bitmap=uiAutomation.takeScreenshot();try{File(evidence,"failure.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}}finally{bitmap.recycle()};throw t}
-    finally{repeat(6){if(uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true){ui.back();SystemClock.sleep(200)}};WorkflowFaultProvider.release?.countDown();WorkflowFaultProvider.reset(app,"synthetic.pdf");main{vm.close();session.clearScan();activity.finish()};root.deleteRecursively()}
+    finally {
+        repeat(6) {
+            if (uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui") == true) {
+                ui.back()
+                SystemClock.sleep(200)
+            }
+        }
+        WorkflowFaultProvider.release?.countDown()
+        WorkflowFaultProvider.reset(app,"synthetic.pdf")
+        main { vm.close();session.clearScan();activity.finish() }
+        root.deleteRecursively()
+        // Downloads updates MediaStore asynchronously on close. Deleting the
+        // new entry immediately after readback races that update on Android 12.
+        savedCopy?.let { check(android.provider.DocumentsContract.deleteDocument(app.contentResolver, it)) }
+    }
     waitForIdleSync();ui.until{queue.queue.store.closed}
 }

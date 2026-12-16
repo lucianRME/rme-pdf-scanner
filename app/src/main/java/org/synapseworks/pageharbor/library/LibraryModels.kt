@@ -534,6 +534,25 @@ private fun cjkTerms(value: String, preferBigrams: Boolean): List<String> {
     return result
 }
 
+// Auxiliary index tokens identify the page but SQLite cannot align them to its displayed OCR.
+internal fun String.librarySnippetAnchor(): String =
+    takeIf { it.isNotEmpty() && length <= 160 && codePoints().anyMatch(::isCjkSearchCodePoint) }.orEmpty()
+
+internal fun literalLibraryEvidenceRange(text: String, query: String): IntRange? {
+    if (query.isBlank()) return null
+    var start = text.indexOf(query, ignoreCase = true)
+    while (start >= 0) {
+        val previous = if (start == 0) null else text.codePointBefore(start)
+        if (previous == null || !Character.isLetterOrDigit(previous) ||
+            isCjkSearchCodePoint(previous) || isCjkSearchCodePoint(query.codePointAt(0))
+        ) {
+            return start until start + query.length
+        }
+        start = text.indexOf(query, startIndex = start + 1, ignoreCase = true)
+    }
+    return null
+}
+
 private fun isCjkSearchCodePoint(codePoint: Int): Boolean = when (Character.UnicodeScript.of(codePoint)) {
     Character.UnicodeScript.HAN,
     Character.UnicodeScript.HIRAGANA,

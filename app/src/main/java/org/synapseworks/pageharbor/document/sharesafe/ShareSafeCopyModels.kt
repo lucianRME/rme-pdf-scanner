@@ -165,6 +165,7 @@ internal data class ShareSafeDocumentPage(
     val source: SecureRedactedPdfPage,
     val previewUri: Uri,
     val redactions: List<RedactionRegion> = source.regions,
+    val corrected: Boolean = false,
 )
 
 internal data class ShareSafeDocumentInput(

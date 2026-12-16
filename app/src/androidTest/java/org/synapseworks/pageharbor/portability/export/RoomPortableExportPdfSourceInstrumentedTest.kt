@@ -106,6 +106,84 @@ class RoomPortableExportPdfSourceInstrumentedTest {
         assertEquals(temporaryFilesBefore, normalPdfTemporaryFiles())
     }
 
+    @Test
+    fun desktopSnapshotContainsOnlySelectedEditedDocument() = runBlocking {
+        val session = DocumentSession(pages = listOf(pageFixture()))
+        val selected = repository.saveSession(session, "M41 selected").successValue()
+        repository.saveSession(session, "M41 unrelated").successValue()
+        val opened = repository.openDocument(selected.id).successValue().session
+        repository.saveSession(requireNotNull(opened.rotateClockwise(opened.pages.single().id)), "M41 selected").successValue()
+        val artifact = File(context.cacheDir, "m41-verification.rmedoc")
+        artifact.outputStream().use { output ->
+            org.synapseworks.pageharbor.handoff.DesktopHandoff.write(context, database.libraryDao(),
+                LibraryFileStore(context, libraryRoot), selected.id, output)
+        }
+        java.io.DataInputStream(artifact.inputStream()).use { input ->
+            assertEquals("RMEHAND1", ByteArray(8).also(input::readFully).decodeToString())
+            val pdfSize = input.readInt()
+            val archiveSize = input.readInt()
+            val hashes = List(2) { ByteArray(32).also(input::readFully) }
+            val parts = listOf(pdfSize, archiveSize).map { ByteArray(it).also(input::readFully) }
+            assertEquals(-1, input.read())
+            parts.forEachIndexed { i, bytes -> assertTrue(java.security.MessageDigest.getInstance("SHA-256").digest(bytes).contentEquals(hashes[i])) }
+            PDDocument.load(parts.first()).use { assertEquals(1, it.numberOfPages) }
+            java.util.zip.ZipInputStream(parts.last().inputStream()).use { zip ->
+                val metadata = buildString {
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        if (entry.name.endsWith(".jsonl") || entry.name.endsWith(".json")) append(zip.readBytes().decodeToString())
+                    }
+                }
+                assertTrue(metadata.contains("M41 selected"))
+                assertFalse(metadata.contains("M41 unrelated"))
+            }
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun desktopDownloadPublishesCompleteFileAndRollsBackFailedCopy() = runBlocking {
+        val resolver = context.contentResolver
+        val downloads = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        fun ownRows(): Map<Long, String> {
+            return buildMap {
+                resolver.query(android.provider.MediaStore.setIncludePending(downloads),
+                    arrayOf("_id", "_display_name"), "relative_path=? AND owner_package_name=?",
+                    arrayOf("Download/RME/", context.packageName), null)!!.use {
+                    while (it.moveToNext()) put(it.getLong(0), it.getString(1))
+                }
+            }
+        }
+        val before = ownRows()
+        val saved = repository.saveSession(DocumentSession(pages = listOf(pageFixture())), "Download test").successValue()
+        val writer = org.synapseworks.pageharbor.handoff.DesktopHandoff
+        var publishedName: String? = null
+        try {
+            try {
+                writer.publish(context) {
+                    it.write(byteArrayOf(1, 2, 3))
+                    throw kotlinx.coroutines.CancellationException("synthetic interruption")
+                }
+                error("Expected cancellation")
+            } catch (_: kotlinx.coroutines.CancellationException) {}
+            assertEquals(before, ownRows())
+            val name = writer.publish(context) {
+                writer.write(context, database.libraryDao(), LibraryFileStore(context, libraryRoot), saved.id, it)
+            }
+            publishedName = name
+            val (row, actualName) = (ownRows() - before.keys).entries.single()
+            assertEquals(name, actualName)
+            val uri = android.content.ContentUris.withAppendedId(downloads, row)
+            resolver.openInputStream(uri)!!.use {
+                assertEquals("RMEHAND1", java.io.DataInputStream(it).let { reader -> ByteArray(8).also(reader::readFully) }.decodeToString())
+            }
+        } finally {
+            (ownRows() - before.keys).filterValues { it == publishedName }.keys.forEach { row ->
+                resolver.delete(android.content.ContentUris.withAppendedId(downloads, row), null, null)
+            }
+        }
+    }
+
     private fun pageFixture(): DocumentPage {
         val file = File(inputRoot, "page.jpg")
         val bitmap = Bitmap.createBitmap(64, 96, Bitmap.Config.ARGB_8888)

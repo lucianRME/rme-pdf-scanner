@@ -14,6 +14,8 @@ const val RME_BACKUP_FORMAT_VERSION_V8: Int = 8
 const val RME_BACKUP_FORMAT_VERSION: Int = RME_BACKUP_FORMAT_VERSION_V8
 const val RME_BACKUP_READER_VERSION: Int = 8
 
+const val PAPERWORK_LINKS_FEATURE = "confirmed-paperwork-links"
+
 const val RME_BACKUP_MANIFEST_PATH: String = "manifest.json"
 const val RME_BACKUP_FOLDERS_PATH: String = "metadata/folders.jsonl"
 const val RME_BACKUP_DOCUMENTS_PATH: String = "metadata/documents.jsonl"
@@ -135,6 +137,7 @@ data class BackupDocumentRecord(
     val favorite: Boolean = false,
     val tagIds: List<String> = emptyList(),
     internal val organizationMetadataPresent: Boolean = true,
+    val relatedIds: List<String> = emptyList(),
 )
 
 data class BackupPageRecord(

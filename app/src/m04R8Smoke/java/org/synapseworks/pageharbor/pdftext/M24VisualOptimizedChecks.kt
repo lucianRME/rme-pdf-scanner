@@ -22,20 +22,31 @@ internal fun Instrumentation.visualFirstOffline(){
     val vm=activity.pdfText;var saved:Uri?=null
     val monitor=object:Instrumentation.ActivityMonitor(){override fun onStartActivity(intent:Intent):Instrumentation.ActivityResult?=if(intent.action==Intent.ACTION_GET_CONTENT){check(intent.type=="application/pdf");Instrumentation.ActivityResult(Activity.RESULT_OK,Intent().setData(Uri.fromFile(file)))}else null}
     fun until(block:()->Boolean){val end=SystemClock.uptimeMillis()+40000;while(SystemClock.uptimeMillis()<end){if(block())return;SystemClock.sleep(100)};error("Text validation timeout")}
-    fun node(predicate:(Node)->Boolean):Node?{val root=uiAutomation.rootInActiveWindow?:return null;val q=java.util.ArrayDeque<Node>();q.add(root);var n=0;while(q.isNotEmpty()&&++n<=1024){val x=q.removeFirst();if(predicate(x))return x;for(i in 0 until x.childCount)x.getChild(i)?.let(q::addLast)};return null}
+    val picker = org.synapseworks.pageharbor.workflow.WorkflowSystemUi(this)
+    fun node(predicate: (Node) -> Boolean) = picker.node(predicate)
     fun activate(n:Node?):Boolean{var x=n;repeat(8){val p=x?:return false;if(p.isClickable&&p.isEnabled)return p.performAction(Node.ACTION_CLICK);x=p.parent};return false}
     fun scroll(back:Boolean=false):Boolean{val moved=node{val r=android.graphics.Rect();it.getBoundsInScreen(r);it.isScrollable&&r.height()>r.width()}?.performAction(if(back)Node.ACTION_SCROLL_BACKWARD else Node.ACTION_SCROLL_FORWARD)==true;waitForIdleSync();SystemClock.sleep(150);return moved}
     fun click(text:String,done:()->Boolean={false}){var back=false;until{if(done()||activate(node{it.text?.toString()?.equals(text,true)==true||it.contentDescription?.toString()?.equals(text,true)==true})){waitForIdleSync();SystemClock.sleep(150);true}else{if(!scroll(back))back=!back;false}}}
-    fun confirm(){until{if(node{it.text?.toString()=="I checked the visual replacement and understand covered source content can remain in the PDF."}!=null)true else{scroll();false}}
-        until{if(activate(node{it.isCheckable&&!it.isChecked}))true else{scroll();false}}}
+    fun confirm() {
+        waitForIdleSync()
+        until {
+            if (vm.state?.confirmed == true) return@until true
+            val box = node { it.isVisibleToUser && it.isCheckable && !it.isChecked }
+            if (box != null && box.refresh() && !box.isChecked && activate(box)) {
+                waitForIdleSync()
+                true
+            } else {
+                scroll()
+                false
+            }
+        }
+    }
     fun replace(old:String,new:String){repeat(14){scroll(true);SystemClock.sleep(20)};until{val x=node{it.isEditable&&it.text?.toString()?.contains(old)==true};if(x!=null)x.performAction(Node.ACTION_SET_TEXT,Bundle().apply{putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,new)})else{scroll();false}}}
-    fun destination(){until{val x=node{it.contentDescription?.toString() in listOf("Show roots","Show navigation drawer")};x?.performAction(Node.ACTION_CLICK)==true};until{var x=node{n->if(n.text?.toString()!="Downloads")false else{var parent:Node?=n;var found=false;repeat(12){if(parent?.viewIdResourceName?.endsWith("/roots_list")==true)found=true;parent=parent?.parent};found}}
-            if(activate(x))true else{val roots=node{it.viewIdResourceName?.endsWith("/roots_list")==true};if(roots?.performAction(Node.ACTION_SCROLL_FORWARD)==false)roots.performAction(Node.ACTION_SCROLL_BACKWARD);false}};click("Save")}
     addMonitor(monitor)
     try{
         runOnMainSync{vm.onSavedForTest={saved=it}}
         visualSmokeStage="reachable-input"
-        visualSmokeStage="more";click("More");visualSmokeStage="entry";click("Edit PDF text"){vm.state!=null};visualSmokeStage="mode";click("Visual replacement");check(vm.mode==PdfEditMode.VISUAL);visualSmokeStage="picker";click("Choose source PDF");visualSmokeStage="load";until{vm.state?.phase==FormPhase.EDIT||vm.state?.message!=null};check(vm.state?.phase==FormPhase.EDIT)
+        visualSmokeStage="tools";click(app.getString(org.synapseworks.pageharbor.R.string.navigation_tools));visualSmokeStage="entry";click("Edit PDF text"){vm.state!=null};visualSmokeStage="mode";click("Visual replacement");check(vm.mode==PdfEditMode.VISUAL);visualSmokeStage="picker";click("Choose source PDF");visualSmokeStage="load";until{vm.state?.phase==FormPhase.EDIT||vm.state?.message!=null};check(vm.state?.phase==FormPhase.EDIT)
         check(vm.visualDocument!!.pages.size==1)
         click("Select central region");until{vm.visualRegion==DEFAULT_VISUAL_REGION}
         visualSmokeStage="text-control"
@@ -43,17 +54,24 @@ internal fun Instrumentation.visualFirstOffline(){
         visualSmokeStage="review-and-prepare"
         click("Review visual replacement");until{vm.state?.phase==FormPhase.READY};check(vm.preview!=null&&!vm.state!!.confirmed);confirm();until{vm.state?.confirmed==true}
         visualSmokeStage="actual-cancel"
-        click("Save visual replacement copy");until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
-        ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand("input keyevent 4")).use{it.readBytes()};until{vm.state?.phase==FormPhase.READY};check(saved==null&&!vm.state!!.confirmed)
+        click("Save visual replacement copy")
+        picker.cancelDocumentSave(40000) { vm.state?.phase == FormPhase.DESTINATION }
+        check(vm.state?.phase == FormPhase.READY)
+        check(saved==null&&!vm.state!!.confirmed)
+        visualSmokeStage="reconfirm"
+        confirm()
+        until { vm.state?.confirmed == true }
         visualSmokeStage="actual-save"
-        confirm();until{vm.state?.confirmed==true};click("Save visual replacement copy");destination();until{saved!=null&&vm.state?.message=="PDF copy saved."}
+        picker.click("Save visual replacement copy", timeoutMs = 40000)
+        picker.saveToDownloads(40000)
+        until{saved!=null&&vm.state?.message=="PDF copy saved."}
         val collected=File(app.getExternalFilesDir(null),"m24-visual-evidence").apply{mkdirs()};File(collected,"m24-visual-optimized-ui.pdf").writeBytes(app.contentResolver.openInputStream(saved!!)!!.use{it.readBytes()})
         check(MessageDigest.isEqual(before,MessageDigest.getInstance("SHA-256").digest(file.readBytes())))
         val originalDestination=saved!!;val destinationBytes=app.contentResolver.openInputStream(originalDestination)!!.use{it.readBytes()}
         visualSmokeStage="stale-registered-callback"
         var code=0
         runOnMainSync{val state=vm.state!!;vm.confirm(state.owner,state.epoch,state.review!!.id,true);check(vm.beginSave(state.owner,state.epoch,state.review.id));val bundle=Bundle();activity.activityResultRegistry.onSaveInstanceState(bundle);val keys=bundle.getStringArrayList("KEY_COMPONENT_ACTIVITY_REGISTERED_KEYS")!!;val codes=bundle.getIntegerArrayList("KEY_COMPONENT_ACTIVITY_REGISTERED_RCS")!!;val key="text-pdf:"+vm.activityResultOwner;code=codes[keys.indexOf(key)];val launched=bundle.getStringArrayList("KEY_COMPONENT_ACTIVITY_LAUNCHED_KEYS")?:arrayListOf();launched.add(key);bundle.putStringArrayList("KEY_COMPONENT_ACTIVITY_LAUNCHED_KEYS",launched);activity.activityResultRegistry.onRestoreInstanceState(bundle);vm.cancelWork();vm.chooseMode(PdfEditMode.NATIVE);val fresh=vm.state!!;check(activity.activityResultRegistry.dispatchResult(code,Activity.RESULT_OK,Intent().setData(originalDestination)));check(vm.state==fresh&&vm.mode==PdfEditMode.NATIVE&&vm.visualReview==null)}
-        check(destinationBytes.contentEquals(app.contentResolver.openInputStream(originalDestination)!!.use{it.readBytes()}));android.provider.DocumentsContract.deleteDocument(app.contentResolver,originalDestination);saved=null
+        check(destinationBytes.contentEquals(app.contentResolver.openInputStream(originalDestination)!!.use{it.readBytes()}))
         check(vm.state!!.model==null)
         // Engine coverage in the actual optimized package, using independently frozen expected values.
         visualSmokeStage="independent-frozen-engine"
@@ -80,6 +98,10 @@ internal fun Instrumentation.visualFirstOffline(){
                 try{FormDestination.write(source,copy,Uri.parse("content://synthetic/replacement"),{opened=true;null}){}}catch(e:FormException){refused=e.reason==FormFailure.SOURCE_CHANGED};check(refused&&!opened&&file.readText()=="NEW SOURCE");check(MessageDigest.isEqual(before,MessageDigest.getInstance("SHA-256").digest(retired.readBytes())))
             }finally{source.close()}
         }}
+        // Downloads updates MediaStore asynchronously on close. Retain the
+        // synthetic output through the engine checks before deleting its row.
+        check(android.provider.DocumentsContract.deleteDocument(app.contentResolver, originalDestination))
+        saved = null
     }catch(t:Throwable){
         visualSmokeStage+=":"+(vm.state?.phase?.name?:"closed")+":"+(FormFailure.entries.firstOrNull{it.message==vm.state?.message}?.name?:"none")
         runCatching{val evidence=File(app.getExternalFilesDir(null),"m24-visual-evidence").apply{mkdirs()};val bitmap=uiAutomation.takeScreenshot();File(evidence,"m24-visual-optimized-failure.png").outputStream().use{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="more_donate_title">Donate</string>
+    <string name="more_donate_description">Choose how to support development.</string>
+    <string name="donation_title">Support RME PDF Scanner</string>
+    <string name="donation_description">If RME PDF Scanner is useful to you, you can support its development.</string>
+    <string name="donation_website">View donation page</string>
+    <string name="donate_no_browser">No app is available to open this link.</string>
+    <string name="donation_copy">Copy link</string>
+    <string name="donation_close">Close</string>
+    <string name="donation_github" translatable="false">GitHub Sponsors</string>
+    <string name="donation_revolut" translatable="false">Revolut</string>
+    <string name="donation_paypal" translatable="false">PayPal</string>
+</resources>

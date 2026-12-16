@@ -7,13 +7,22 @@ import org.junit.Test
 class PageHarborBuildInfoTest {
     @Test
     fun applicationIdMatchesConfiguredValue() {
-        assertEquals("org.synapseworks.pageharbor", BuildConfig.APPLICATION_ID)
+        val suffix = when (BuildConfig.BUILD_TYPE) {
+            "debug", "release", "releaseVerification", "playCatalogReview" -> ""
+            "phase2Test" -> ".phase2test"
+            "m00Benchmark" -> ".m00benchmark"
+            "m04R8Smoke" -> ".m04r8smoke"
+            "m36PackSmoke" -> ".m36packsmoke"
+            "m36PackR8" -> ".m36packr8"
+            else -> error("Unreviewed application ID for build type " + BuildConfig.BUILD_TYPE)
+        }
+        assertEquals("org.synapseworks.pageharbor" + suffix, BuildConfig.APPLICATION_ID)
     }
 
     @Test
     fun versionMetadataMatchesConfiguredValue() {
-        assertEquals("1.8.0", BuildConfig.VERSION_NAME)
-        assertEquals(23, BuildConfig.VERSION_CODE)
+        assertEquals("1.9.0", BuildConfig.VERSION_NAME)
+        assertEquals(24, BuildConfig.VERSION_CODE)
     }
 
     @Test

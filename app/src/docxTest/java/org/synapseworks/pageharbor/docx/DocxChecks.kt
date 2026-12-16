@@ -95,10 +95,19 @@ internal fun Instrumentation.docxGenerationChecks()=runBlocking<Unit> {
     }finally{root.deleteRecursively()}
 }
 
+// region() releases busy on the main thread immediately before applying the
+// changed page. Observe the result after that main-thread turn has completed.
+private fun Instrumentation.awaitRegion(ui: WorkflowSystemUi, vm: DocxViewModel) {
+    ui.until { !vm.busy }
+    runOnMainSync { check(!vm.busy) }
+}
+
 internal fun Instrumentation.docxSaveChecks() {
     waitForIdleSync()
     val app=targetContext;val inputs=if(app.packageName.endsWith(".m04r8smoke"))app else context;val ui=WorkflowSystemUi(this)
     val activity=startActivitySync(Intent(app,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))as MainActivity
+    lateinit var queueOwner: WorkflowViewModel
+    runOnMainSync { queueOwner = ViewModelProvider(activity)[WorkflowViewModel::class.java] }
     val vm=ViewModelProvider(activity)[DocxViewModel::class.java];val session=ViewModelProvider(activity)[PageHarborSessionViewModel::class.java]
     val nonce=UUID.randomUUID().toString().take(8);val root=File(app.cacheDir,"shared-pdfs/m32-$nonce").apply{mkdirs()};val source=File(root,"source.png").apply{writeBytes(inputs.assets.open("m32/letter-0.png").use{it.readBytes()})};val original=source.readBytes()
     val evidence=File(app.getExternalFilesDir(null),"m32-evidence").apply{mkdirs()}
@@ -118,21 +127,20 @@ internal fun Instrumentation.docxSaveChecks() {
         // Prove the actual navigation entry, even when OCR is absent and manual transcription is needed.
         ui.click("More");ui.click("Editable DOCX export");ui.until{vm.capture!=null&&vm.preview!=null&&!vm.busy};check(vm.document!!.pages.single().origin==DocxOrigin.MANUAL);main{vm.close()};idle()
         open();docxSmokeStage="review"
-        main{vm.region(FrozenDocxCorpus.imageRegion("letter")!!,false)};idle();check(vm.document!!.pages.single().blocks.last().kind==DocxKind.IMAGE)
+        main{vm.region(FrozenDocxCorpus.imageRegion("letter")!!,false)};awaitRegion(ui, vm);check(vm.document!!.pages.single().blocks.last().kind==DocxKind.IMAGE)
         val before=vm.document!!.pages.single().blocks.first();main{vm.block(before.copy(text=before.text+" reviewed"));vm.rename("M32-$nonce.docx");vm.reviewPage(true)}
         check(vm.document!!.pages.single().blocks.first().corrected);check(vm.document!!.pages.single().lines.first().text==before.text)
         ui.click("Generate reviewed DOCX");ui.until{vm.prepared!=null&&!vm.busy};val p=vm.prepared!!;val frozen=p.file.readBytes()
         main{check(session.rotatePageClockwise(1))};check(vm.prepared===p)
         docxSmokeStage="picker-cancel"
-        ui.click("Save separate DOCX");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true};var backs=0
-        ui.until{val pkg=uiAutomation.rootInActiveWindow?.packageName?.toString();if(!vm.picker&&pkg==app.packageName)true else{if(vm.picker&&pkg?.contains("documentsui")==true&&backs++<8){ui.back();SystemClock.sleep(500)};false}}
-        check(vm.visible);check(vm.prepared===p)
+        ui.click("Save separate DOCX")
+        ui.cancelDocumentSave { vm.picker }
+        check(vm.visible && vm.prepared === p)
         docxSmokeStage="picker-save"
-        ui.click("Save separate DOCX");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
-        ui.node{it.contentDescription?.toString()in listOf("Show roots","Show navigation drawer")}?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
-        ui.until{ui.node{it.text?.toString()=="Downloads"}!=null}
-        val downloadBounds=android.graphics.Rect();ui.node{it.text?.toString()=="Downloads"}!!.getBoundsInScreen(downloadBounds);ui.shell("input tap ${downloadBounds.centerX()} ${downloadBounds.centerY()}")
-        ui.click("Save");ui.until{!vm.busy&&!vm.picker};check(vm.message?.startsWith("Separate DOCX saved")==true)
+        ui.click("Save separate DOCX")
+        ui.saveToDownloads()
+        ui.awaitSaveCompletion { !vm.busy && !vm.picker }
+        check(vm.message?.startsWith("Separate DOCX saved")==true)
         val uri=checkNotNull(vm.savedDestination)
         val saved=app.contentResolver.openInputStream(uri)!!.use{it.readBytes()};check(saved.contentEquals(frozen));File(evidence,"actual-save.docx").writeBytes(saved)
         ZipFile(p.file).use{zip->val entry=zip.getEntry("word/media/image2.jpg");val image=BitmapFactory.decodeStream(zip.getInputStream(entry));try{val cx=(image.width*.6f).toInt();val cy=(image.height*.29f).toInt();check((-4..4).flatMap{dy->(-4..4).map{dx->android.graphics.Color.red(image.getPixel(cx+dx,cy+dy))}}.min()<80);val highlight=image.getPixel((image.width*.35f).toInt(),(image.height*.45f).toInt());check(android.graphics.Color.green(highlight)-android.graphics.Color.blue(highlight)>40)}finally{image.recycle()}}
@@ -157,6 +165,9 @@ internal fun Instrumentation.docxSaveChecks() {
         docxSmokeStage="complete"
     }catch(t:Throwable){File(evidence,"failure-stage.txt").writeText(docxSmokeStage+"\n"+ui.lastClick+"\n"+vm.message);val shot=uiAutomation.takeScreenshot();try{File(evidence,"failure.png").outputStream().use{shot.compress(Bitmap.CompressFormat.PNG,100,it)}}finally{shot.recycle()};throw t}
     finally { WorkflowFaultProvider.release?.countDown();WorkflowFaultProvider.reset(app,"synthetic.pdf");main{vm.close();session.clearScan();activity.finish()};root.deleteRecursively() }
+    // finish() posts destruction. The next recipe needs exclusive ownership.
+    waitForIdleSync()
+    ui.until { queueOwner.queue.store.closed }
 }
 
 internal fun Instrumentation.docxRecipeChecks() {
@@ -168,25 +179,29 @@ internal fun Instrumentation.docxRecipeChecks() {
     val root=File(app.cacheDir,"shared-pdfs/m32-recipe-$nonce").apply{mkdirs()};val source=File(root,"source.png").apply{writeBytes(inputs.assets.open("m32/table-0.png").use{it.readBytes()})};val original=source.readBytes()
     val evidence=File(app.getExternalFilesDir(null),"m32-evidence").apply{mkdirs()}
     fun main(block:()->Unit)=runOnMainSync(block)
+    // A previous export (e.g. PPTX) may already have migrated this shared queue.
+    val metadata = File(workflows.queue.store.root, "queue.json")
+    fun queueVersion() = org.json.JSONObject(metadata.readText()).getInt("version").also { check(it in 1..5) }
+    val expectedVersion = if (metadata.exists()) maxOf(3, queueVersion()) else 3
     fun clean(){workflows.queue.data().jobs.forEach{workflows.queue.keepExternalAndCancel(it.id);workflows.queue.remove(it.id)};workflows.queue.data().recipes.forEach{workflows.queue.revoke(it.id);workflows.queue.deleteRecipe(it.id)}}
     fun capture():WorkflowJob {
-        ui.click("Capture current document for review");ui.until{vm.capture!=null&&vm.preview!=null&&!vm.busy};check(vm.recipeMode)
+        ui.click("Review document copy");ui.until{vm.capture!=null&&vm.preview!=null&&!vm.busy};check(vm.recipeMode)
         main{vm.updatePage(DocxReconstructor.page(FrozenDocxCorpus.ocr(inputs.assets.open("m32/table.tsv").bufferedReader().use{it.readText()}).single()).copy(origin=DocxOrigin.MANUAL));vm.region(FrozenDocxCorpus.tableRegion("table")!!,true)}
-        ui.until{!vm.busy};check(vm.document!!.pages.single().blocks.any{it.kind==DocxKind.TABLE})
+        awaitRegion(ui, vm);check(vm.document!!.pages.single().blocks.any{it.kind==DocxKind.TABLE})
         main{vm.reviewPage(true)};ui.click("Generate reviewed DOCX");ui.until{vm.prepared!=null&&!vm.busy};val bytes=vm.prepared!!.file.readBytes()
         ui.click("Review captured DOCX recipe");ui.until{!vm.visible&&workflows.review!=null&&workflows.preview!=null&&!workflows.busy};check(workflows.review!!.captured.output.readBytes().contentEquals(bytes))
-        ui.click("Enqueue reviewed copy");ui.until{workflows.review==null&&workflows.data.jobs.isNotEmpty()};return workflows.data.jobs.last()
+        ui.click("Add to export queue");ui.until{workflows.review==null&&workflows.data.jobs.isNotEmpty()};return workflows.data.jobs.last()
     }
     try {
         main{clean();activity.installDocumentSessionForTest(DocumentSession(listOf(DocumentPage(DocumentPageId(1),DocumentResource(FileProvider.getUriForFile(app,app.packageName+".fileprovider",source).toString(),DocumentResourceOwnership.USER_OR_EXTERNAL),DocumentSourceCategory.SCAN,"image/png",DocumentImageMetadata(source.length(),1224,1584)))))}
         docxSmokeStage="recipe-create"
-        ui.click("More");ui.click("Local workflow recipes");ui.click("Create recipe");ui.click("Editable DOCX · reviewed reflow Letter")
+        ui.click("More");ui.click("Export presets");ui.click("New preset");ui.click("Rendered PDF");ui.click("Editable DOCX · reviewed reflow Letter")
         main{workflows.change(workflows.draft!!.copy(custom="M32-$nonce"))}
-        ui.click("Choose approved local folder");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true};ui.click(folder);ui.click("Use this folder");ui.click("Allow");ui.until{workflows.draft?.tree!=null}
+        ui.click("Filename and folder");ui.click("Choose local folder");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true};ui.chooseDownloadsFolder(folder);ui.until{workflows.draft?.tree!=null}
         check(workflows.queue.destination.localTree(workflows.draft!!.tree!!))
-        ui.click("Save recipe paused");ui.click("Use / edit");val first=capture();check(first.name.endsWith(".docx"));val frozen=workflows.queue.store.pdf(first.id).readBytes();check(org.json.JSONObject(File(workflows.queue.store.root,"queue.json").readText()).getInt("version") in 3..4)
+        ui.click("Save preset");ui.click("Open preset");val first=capture();check(first.name.endsWith(".docx"));val frozen=workflows.queue.store.pdf(first.id).readBytes();check(queueVersion() == expectedVersion)
         main{check(session.rotatePageClockwise(1));workflows.enable(first.recipeId,true)}
-        ui.click("Run / retry frozen copy");ui.until{workflows.data.jobs.last().status in setOf(WorkflowStatus.SAVED,WorkflowStatus.UNCERTAIN,WorkflowStatus.FAILED)};val saved=workflows.data.jobs.last();check(saved.status==WorkflowStatus.SAVED)
+        ui.click("Save to folder");ui.until{workflows.data.jobs.last().status in setOf(WorkflowStatus.SAVED,WorkflowStatus.UNCERTAIN,WorkflowStatus.FAILED)};val saved=workflows.data.jobs.last();check(saved.status==WorkflowStatus.SAVED)
         check(app.contentResolver.openInputStream(Uri.parse(saved.destination))!!.use{it.readBytes()}.contentEquals(frozen));File(evidence,"recipe-local.docx").writeBytes(frozen)
         docxSmokeStage="recipe-duplicate"
         main{workflows.select(workflows.data.recipes.single())};val second=capture();val counter=workflows.queue.data().recipes.single().nextCounter
@@ -196,7 +211,9 @@ internal fun Instrumentation.docxRecipeChecks() {
         docxSmokeStage="recipe-recovery"
         // Frozen DOCX payload recovery is exercised with a separate store after closing ownership.
         main{check(session.rotatePageClockwise(1));workflows.select(workflows.data.recipes.single())}
-        ui.click("Choose approved local folder");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true};ui.click(folder);ui.click("Use this folder");ui.click("Allow");ui.until{workflows.draft?.tree!=null};ui.click("Save recipe paused");ui.click("Use / edit")
+        ui.click("Filename and folder");ui.click("Choose local folder");ui.until{uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true};ui.chooseDownloadsFolder(folder);ui.until{!workflows.treePending && workflows.draft?.tree!=null}
+        // Regranting the same tree restores access without creating a new preset revision.
+        check(workflows.draft == workflows.data.recipes.single())
         val pending=capture();val pendingBytes=workflows.queue.store.pdf(pending.id).readBytes()
         // Simulate the commit window after a full external write using this job's own chosen name.
         val target=workflows.queue.destination.create(checkNotNull(pending.tree),pending.name,pending.preset.mime)
@@ -205,7 +222,7 @@ internal fun Instrumentation.docxRecipeChecks() {
         val recovered=WorkflowStore(workflows.queue.store.root);val queue=WorkflowQueue(app,recovered)
         try{check(recovered.healthy);check(recovered.data.recipes.all{!it.enabled});check(recovered.data.jobs.all{it.preset==WorkflowPreset.DOCX});check(recovered.data.jobs.first().name==first.name);check(recovered.data.jobs.last().status==WorkflowStatus.UNCERTAIN);check(recovered.pdf(pending.id).readBytes().contentEquals(pendingBytes));queue.active=true;runBlocking{queue.reconcile(pending.id)};check(queue.data().jobs.last().status==WorkflowStatus.SAVED);recovered.pdf(pending.id).writeBytes(pendingBytes);queue.status(pending.id,WorkflowStatus.WRITING,target);File(evidence,"first-pid.txt").writeText(android.os.Process.myPid().toString())}finally{runBlocking{queue.closeOwner()}}
         check(original.contentEquals(source.readBytes()))
-        File(evidence,"recipe-checks.json").writeText("{\"actualRecipeCreateReviewLocalSave\":true,\"m22RegionTable\":true,\"frozenDocxBytes\":true,\"documentEditIsolated\":true,\"duplicateCounterStable\":true,\"revokedNoNewWrite\":true,\"queueFormatCompatibleRecoveryPaused\":true,\"interruptedExactWriteReconciled\":true,\"room10Backup8Unchanged\":true}")
+        File(evidence,"recipe-checks.json").writeText("{\"actualRecipeCreateReviewLocalSave\":true,\"m22RegionTable\":true,\"frozenDocxBytes\":true,\"documentEditIsolated\":true,\"duplicateCounterStable\":true,\"revokedNoNewWrite\":true,\"queueFormatCompatibleRecoveryPaused\":true,\"interruptedExactWriteReconciled\":true,\"queueVersion\":$expectedVersion}")
     }catch(t:Throwable){File(evidence,"recipe-failure-stage.txt").writeText(docxSmokeStage+"\n"+workflowSmokeStage+"\n"+ui.lastClick+"\n"+workflows.message);val shot=uiAutomation.takeScreenshot();try{File(evidence,"recipe-failure.png").outputStream().use{shot.compress(Bitmap.CompressFormat.PNG,100,it)}}finally{shot.recycle()};throw t}
     finally{main{workflows.close();vm.close();session.clearScan();activity.finish()};root.deleteRecursively()}
 }
@@ -231,6 +248,8 @@ internal fun Instrumentation.docxLayoutUiChecks() {
     waitForIdleSync()
     val app=targetContext;val inputs=if(app.packageName.endsWith(".m04r8smoke"))app else context;val ui=WorkflowSystemUi(this)
     val activity=startActivitySync(Intent(app,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))as MainActivity
+    lateinit var queueOwner: WorkflowViewModel
+    runOnMainSync { queueOwner = ViewModelProvider(activity)[WorkflowViewModel::class.java] }
     val vm=ViewModelProvider(activity)[DocxViewModel::class.java]
     val root=File(app.cacheDir,"shared-pdfs/m32-layout-${UUID.randomUUID()}").apply{mkdirs()};val source=File(root,"source.png").apply{writeBytes(inputs.assets.open("m32/columns-0.png").use{it.readBytes()})}
     fun main(block:()->Unit)=runOnMainSync(block)
@@ -238,10 +257,13 @@ internal fun Instrumentation.docxLayoutUiChecks() {
         val session=DocumentSession(listOf(DocumentPage(DocumentPageId(1),DocumentResource(Uri.fromFile(source).toString(),DocumentResourceOwnership.USER_OR_EXTERNAL),DocumentSourceCategory.SCAN,"image/png",DocumentImageMetadata(source.length(),1224,1584))))
         main{vm.foreground(true);vm.open(session,OcrResult(FrozenDocxCorpus.ocr(inputs.assets.open("m32/columns.tsv").bufferedReader().use{it.readText()})),42,"layout-fixture",{true},{})};ui.until{vm.capture!=null&&vm.preview!=null&&!vm.busy}
         ui.click("LibreOffice-measured layout");check(vm.document!!.mode==DocxMode.LAYOUT&&!vm.appearances)
-        main{vm.region(FrozenDocxCorpus.imageRegion("columns")!!,false)};ui.until{!vm.busy};val p=vm.document!!.pages.single();val image=p.blocks.last();main{vm.block(image.copy(column=1));vm.reviewPage(true)}
+        main{vm.region(FrozenDocxCorpus.imageRegion("columns")!!,false)};awaitRegion(ui, vm);val p=vm.document!!.pages.single();val image=p.blocks.last();main{vm.block(image.copy(column=1));vm.reviewPage(true)}
         ui.click("Generate reviewed DOCX");ui.until{!vm.busy};check(vm.prepared!=null&&vm.prepared!!.document.mode==DocxMode.LAYOUT)
         val evidence=File(app.getExternalFilesDir(null),"m32-evidence").apply{mkdirs()};vm.prepared!!.file.copyTo(File(evidence,"actual-layout-ui.docx"),true)
         main{val b=vm.document!!.pages.single().blocks.first{it.kind==DocxKind.BODY};vm.block(b.copy(text="W".repeat(300)));vm.reviewPage(true);vm.generate()};ui.until{!vm.busy};check(vm.prepared==null&&vm.message?.startsWith("DOCX declined")==true)
         File(evidence,"layout-ui-checks.json").writeText("{\"actualLayoutOptionGenerate\":true,\"manualFigureColumn\":true,\"fitRejected\":true,\"previousOutputInvalidated\":true}")
     }finally{main{vm.close();activity.finish()};root.deleteRecursively()}
+    // finish() posts destruction. The next recipe needs exclusive ownership.
+    waitForIdleSync()
+    ui.until { queueOwner.queue.store.closed }
 }

@@ -5,6 +5,13 @@ import java.io.File
 internal object MultilingualPack {
     private const val id = "m2m100-multilingual-v1"
 
+    // Two graphs total 598 MiB. Allow for temporary native copies and tokenization
+    // above Android's low-memory reserve. The Java heap limit excludes native sessions.
+    private const val LOAD_HEADROOM = 1280L * 1024 * 1024
+
+    fun canLoad(available: Long, threshold: Long, lowMemory: Boolean): Boolean =
+        !lowMemory && threshold >= 0 && available >= threshold && available - threshold >= LOAD_HEADROOM
+
     fun store(noBackupFilesDir: File): ModelPackStore = ModelPackStore(
         File(noBackupFilesDir, "binary-multilingual-packs-v1"),
         profile,

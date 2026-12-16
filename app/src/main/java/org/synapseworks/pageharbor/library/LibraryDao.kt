@@ -46,8 +46,25 @@ data class LibraryBackupOcrCorrectionLineRow(
     @ColumnInfo(name = "backup_page_position") val pagePosition: Int,
 )
 
+// Offsets and lengths are SQLite character counts, including supplementary characters.
+private const val PAGE_EVIDENCE_SQL = """
+    CASE WHEN :anchor != '' AND instr(c.effective_text, :anchor) > 0 THEN
+        CASE WHEN instr(c.effective_text, :anchor) > 33 THEN '… ' ELSE '' END ||
+        substr(c.effective_text, max(1, instr(c.effective_text, :anchor) - 32),
+               min(32, instr(c.effective_text, :anchor) - 1) + length(:anchor) + 48) ||
+        CASE WHEN instr(c.effective_text, :anchor) + length(:anchor) + 48 <= length(c.effective_text)
+             THEN ' …' ELSE '' END
+    ELSE snippet(library_page_search_v3, '', '', ' … ', 1, 12) END
+"""
+
 @Dao
-abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.OrganizationQueries() {
+abstract class LibraryDao : org.synapseworks.pageharbor.library.paperwork.PaperworkQueries() {
+    @Query("""SELECT d.document_id AS documentId, p.page_id AS pageId, p.page_position AS position,
+        d.content_revision AS revision, p.relative_path AS relativePath FROM library_pages p
+        JOIN library_documents d ON d.document_id=p.document_id
+        WHERE d.library_state='ACTIVE' AND d.document_id=:documentId ORDER BY p.page_position""")
+    internal abstract suspend fun packetOptions(documentId: String): List<org.synapseworks.pageharbor.packet.PacketOption>
+
     @Query(
         """
         SELECT d.document_id, d.title, d.created_at, d.modified_at,
@@ -140,7 +157,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
                d.folder_id, f.name AS folder_name, d.thumbnail_path, d.ocr_status, d.is_favorite,
                p.page_id, p.page_position,
                'OCR' AS match_type,
-               snippet(library_page_search_v3, '', '', ' … ', 1, 12) AS match_snippet
+               ${PAGE_EVIDENCE_SQL} AS match_snippet
         FROM library_page_search_v3 AS search
         JOIN library_page_search_content_v3 AS c ON c.rowid = search.rowid
         JOIN library_pages AS p ON p.page_id = c.page_id
@@ -155,6 +172,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
     abstract fun observePageSearch(
         ftsQuery: String,
         limit: Int,
+        anchor: String = "",
     ): Flow<List<LibrarySearchRow>>
 
     @Query(
@@ -193,7 +211,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
                d.folder_id, f.name AS folder_name, d.thumbnail_path, d.ocr_status, d.is_favorite,
                p.page_id, p.page_position,
                'OCR' AS match_type,
-               snippet(library_page_search_v3, '', '', ' … ', 1, 12) AS match_snippet
+               ${PAGE_EVIDENCE_SQL} AS match_snippet
         FROM library_page_search_v3 AS search
         JOIN library_page_search_content_v3 AS c ON c.rowid = search.rowid
         JOIN library_pages AS p ON p.page_id = c.page_id
@@ -212,6 +230,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         beforeModifiedAt: Long,
         afterPageId: String,
         limit: Int,
+        anchor: String = "",
     ): List<LibrarySearchRow>
 
     @Query("""
@@ -504,7 +523,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
                (SELECT COUNT(*) FROM library_source_assets AS s WHERE s.document_id = d.document_id)
                    AS backup_source_asset_count
         FROM library_documents AS d
-        WHERE d.library_state = 'ACTIVE' AND d.row_id > :afterRowId
+        WHERE d.library_state = 'ACTIVE' AND (:onlyDocument IS NULL OR d.document_id = :onlyDocument) AND d.row_id > :afterRowId
         ORDER BY d.row_id ASC
         LIMIT :limit
         """,
@@ -512,6 +531,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
     abstract suspend fun activeBackupDocumentsPage(
         afterRowId: Long,
         limit: Int,
+        onlyDocument: String? = null,
     ): List<LibraryBackupDocumentRow>
 
     @Query(
@@ -533,7 +553,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         SELECT p.*, d.row_id AS backup_document_row_id
         FROM library_pages AS p
         JOIN library_documents AS d ON d.document_id = p.document_id
-        WHERE d.library_state = 'ACTIVE'
+        WHERE d.library_state = 'ACTIVE' AND (:onlyDocument IS NULL OR d.document_id = :onlyDocument)
           AND (d.row_id > :afterDocumentRowId OR
                (d.row_id = :afterDocumentRowId AND p.page_position > :afterPagePosition))
         ORDER BY d.row_id ASC, p.page_position ASC
@@ -544,6 +564,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         afterDocumentRowId: Long,
         afterPagePosition: Int,
         limit: Int,
+        onlyDocument: String? = null,
     ): List<LibraryBackupPageRow>
 
     @Query(
@@ -552,7 +573,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         WHERE s.asset_id > :afterAssetId
           AND EXISTS (
               SELECT 1 FROM library_documents AS d
-              WHERE d.document_id = s.document_id AND d.library_state = 'ACTIVE'
+              WHERE d.document_id = s.document_id AND d.library_state = 'ACTIVE' AND (:onlyDocument IS NULL OR d.document_id = :onlyDocument)
           )
         ORDER BY s.asset_id ASC
         LIMIT :limit
@@ -561,6 +582,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
     abstract suspend fun activeBackupSourceAssetsPage(
         afterAssetId: String,
         limit: Int,
+        onlyDocument: String? = null,
     ): List<LibrarySourceAssetEntity>
 
     @Query(
@@ -572,7 +594,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         FROM library_page_ocr_artifacts AS a
         JOIN library_pages AS p ON p.page_id = a.page_id
         JOIN library_documents AS d ON d.document_id = p.document_id
-        WHERE d.library_state = 'ACTIVE'
+        WHERE d.library_state = 'ACTIVE' AND (:onlyDocument IS NULL OR d.document_id = :onlyDocument)
           AND (d.row_id > :afterDocumentRowId OR
                (d.row_id = :afterDocumentRowId AND
                 (p.page_position > :afterPagePosition OR
@@ -586,6 +608,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         afterPagePosition: Int,
         afterArtifactRevision: Long,
         limit: Int,
+        onlyDocument: String? = null,
     ): List<LibraryBackupOcrArtifactRow>
 
     @Query(
@@ -594,7 +617,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         FROM library_page_ocr_lines AS l
         JOIN library_pages AS p ON p.page_id = l.page_id
         JOIN library_documents AS d ON d.document_id = p.document_id
-        WHERE d.library_state = 'ACTIVE'
+        WHERE d.library_state = 'ACTIVE' AND (:onlyDocument IS NULL OR d.document_id = :onlyDocument)
           AND (d.row_id > :afterDocumentRowId OR
                (d.row_id = :afterDocumentRowId AND
                 (p.page_position > :afterPagePosition OR
@@ -611,6 +634,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         afterArtifactRevision: Long,
         afterLineOrdinal: Int,
         limit: Int,
+        onlyDocument: String? = null,
     ): List<LibraryBackupOcrLineRow>
 
     @Query(
@@ -619,7 +643,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         FROM library_page_ocr_corrections AS c
         JOIN library_pages AS p ON p.page_id = c.page_id
         JOIN library_documents AS d ON d.document_id = p.document_id
-        WHERE d.library_state = 'ACTIVE'
+        WHERE d.library_state = 'ACTIVE' AND (:onlyDocument IS NULL OR d.document_id = :onlyDocument)
           AND (d.row_id > :afterDocumentRowId OR
                (d.row_id = :afterDocumentRowId AND p.page_position > :afterPagePosition))
         ORDER BY d.row_id ASC, p.page_position ASC
@@ -630,6 +654,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         afterDocumentRowId: Long,
         afterPagePosition: Int,
         limit: Int,
+        onlyDocument: String? = null,
     ): List<LibraryBackupOcrCorrectionRow>
 
     @Query(
@@ -638,7 +663,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         FROM library_page_ocr_correction_lines AS l
         JOIN library_pages AS p ON p.page_id = l.page_id
         JOIN library_documents AS d ON d.document_id = p.document_id
-        WHERE d.library_state = 'ACTIVE'
+        WHERE d.library_state = 'ACTIVE' AND (:onlyDocument IS NULL OR d.document_id = :onlyDocument)
           AND (d.row_id > :afterDocumentRowId OR
                (d.row_id = :afterDocumentRowId AND
                 (p.page_position > :afterPagePosition OR
@@ -655,6 +680,7 @@ abstract class LibraryDao : org.synapseworks.pageharbor.library.organization.Org
         afterArtifactRevision: Long,
         afterLineOrdinal: Int,
         limit: Int,
+        onlyDocument: String? = null,
     ): List<LibraryBackupOcrCorrectionLineRow>
 
     @Query(

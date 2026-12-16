@@ -36,6 +36,7 @@ data class LibraryBackupSnapshotStats(
     val spoolBytes: Long,
     val zipEntryCount: Long,
     val tags: List<org.synapseworks.pageharbor.backup.format.BackupTagRecord> = emptyList(),
+    val hasPaperworkLinks: Boolean = false,
 )
 
 internal class SpoolLibraryBackupSnapshot(

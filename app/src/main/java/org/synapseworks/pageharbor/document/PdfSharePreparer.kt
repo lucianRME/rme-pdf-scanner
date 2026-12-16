@@ -45,9 +45,10 @@ internal fun discardPreparedPdfShare(result: PdfSharePreparationResult.Ready) {
 fun preparePdfForSharing(
     context: Context,
     sourceUri: Uri?,
+    copyContentUri: Boolean = false,
 ): PdfSharePreparationResult {
     if (sourceUri == null) return PdfSharePreparationResult.SourceMissing
-    if (sourceUri.scheme == ContentResolver.SCHEME_CONTENT) {
+    if (!copyContentUri && sourceUri.scheme == ContentResolver.SCHEME_CONTENT) {
         return PdfSharePreparationResult.Ready(sourceUri)
     }
 

@@ -7,6 +7,8 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [
+        org.synapseworks.pageharbor.reminder.document.DocumentReminder::class,
+        org.synapseworks.pageharbor.library.paperwork.PaperworkLink::class,
         org.synapseworks.pageharbor.library.recycle.DeletedDocumentIdentity::class,
         org.synapseworks.pageharbor.library.recycle.DocumentArchiveOrigin::class,
         org.synapseworks.pageharbor.library.organization.LibraryTagEntity::class,
@@ -32,10 +34,11 @@ import androidx.room.RoomDatabase
         OcrBatchJobEntity::class,
         OcrBatchItemEntity::class,
     ],
-    version = 10,
+    version = 12,
     exportSchema = true,
 )
 abstract class LibraryDatabase : RoomDatabase() {
+    abstract fun documentReminders(): org.synapseworks.pageharbor.reminder.document.DocumentReminderDao
     abstract fun libraryDao(): LibraryDao
 
     companion object {
@@ -47,7 +50,7 @@ abstract class LibraryDatabase : RoomDatabase() {
                 context.applicationContext,
                 LibraryDatabase::class.java,
                 LIBRARY_DATABASE_NAME,
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10, org.synapseworks.pageharbor.library.paperwork.MIGRATION_10_11, org.synapseworks.pageharbor.reminder.document.MIGRATION_11_12)
                 .build()
                 .also { database -> instance = database }
         }

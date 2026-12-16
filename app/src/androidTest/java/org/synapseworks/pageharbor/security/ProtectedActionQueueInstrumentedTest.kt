@@ -7,7 +7,11 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.content.FileProvider
+import android.content.ContentValues
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import org.junit.Assume.assumeTrue
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -41,6 +45,7 @@ class ProtectedActionQueueInstrumentedTest {
     private val fixtureRoot = File(context.cacheDir, "shared-pdfs")
     private val fixture = File(fixtureRoot, "$SENSITIVE_VALUE_SENTINEL.pdf")
 
+    private var sharedFixture: Uri? = null
     private lateinit var originalPersistentState: AppLockPersistentState
 
     @Before
@@ -62,16 +67,28 @@ class ProtectedActionQueueInstrumentedTest {
     fun restorePersistentState() {
         fixture.delete()
         stateStore.write(originalPersistentState)
+        sharedFixture?.let { context.contentResolver.delete(it, null, null) }
     }
 
     @Test
     fun inboundShareWaitsWhileLockedSurvivesRecreationAndDispatchesOnlyAfterUnlock() {
+        // Inbound validation intentionally refuses Scanner's own private FileProvider.
+        // Use an OS provider and keep this synthetic row pending until test cleanup.
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         createOnePagePdf(fixture)
-        val sharedUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            fixture,
-        )
+        val resolver = context.contentResolver
+        val sharedUri = checkNotNull(resolver.insert(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fixture.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            },
+        ))
+        sharedFixture = sharedUri
+        checkNotNull(resolver.openOutputStream(sharedUri)).use { output ->
+            fixture.inputStream().use { it.copyTo(output) }
+        }
         val shareIntent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_SEND
             type = "application/pdf"
@@ -135,7 +152,7 @@ class ProtectedActionQueueInstrumentedTest {
         val protectedWindow = appLog.substring(startIndex, endIndex)
         assertFalse(
             "Queued provider references must not be written to app logs",
-            protectedWindow.contains(SENSITIVE_VALUE_SENTINEL),
+            protectedWindow.contains(SENSITIVE_VALUE_SENTINEL) || protectedWindow.contains(sharedUri.toString()),
         )
     }
 

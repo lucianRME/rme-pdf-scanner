@@ -55,7 +55,7 @@ class ManualAdjustmentActivityTest {
     }
     private fun open() {
         // M03 intentionally hides bottom-bar text at fontScale>=1.8; its accessible label remains.
-        if (compose.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         compose.onNodeWithText("Brightness & contrast").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("manual-brightness").assertExists()
     }
@@ -116,7 +116,7 @@ class ManualAdjustmentActivityTest {
         // Apply returns directly to the page navigator in the current editor.
         compose.onAllNodesWithTag("manual-brightness").assertCountEquals(0)
         compose.onNodeWithContentDescription("Next page").assertIsDisplayed().performClick()
-        compose.onNodeWithText(app.getString(R.string.ocr_page_indicator,2,2)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(app.getString(R.string.ocr_page_indicator,2,2)).assertIsDisplayed()
 
         open();value("manual-brightness",0f);value("manual-contrast",0f)
         android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent 4")).use {it.readBytes()}

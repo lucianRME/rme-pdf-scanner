@@ -40,7 +40,7 @@ class DocumentHistoryActivityTest {
     @Test fun mixedDeleteReturnAndBranchPreservePageIdentityAndSelectionSafety(){
         val before=model().documentSession
         compose.runOnIdle{model().setPageFilter(20,DocumentFilter.GRAYSCALE)};ready();compose.runOnIdle{model().removePage(10)};ready()
-        assertEquals(listOf(20L),model().documentPages.map{it.id.value});click("history-undo");assertEquals(listOf(10L,20L),model().documentPages.map{it.id.value});compose.onNodeWithText("Page 2 of 2").performScrollTo().assertIsDisplayed()
+        assertEquals(listOf(20L),model().documentPages.map{it.id.value});click("history-undo");assertEquals(listOf(10L,20L),model().documentPages.map{it.id.value});compose.onNodeWithContentDescription("Page 2 of 2").assertIsDisplayed()
         click("history-undo");assertSame(before,model().documentSession)
         compose.runOnIdle{model().setPageAdjustments(20,ManualImageAdjustments(12,-15))};ready();compose.onNodeWithTag("history-redo").assertIsNotEnabled();assertEquals(0,model().historyState.redoCount)
     }

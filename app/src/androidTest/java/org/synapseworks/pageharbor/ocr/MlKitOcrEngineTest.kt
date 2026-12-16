@@ -258,6 +258,7 @@ class MlKitOcrEngineTest {
         rotationDegrees: Int = 0,
     ): OcrPage {
         val upright = Bitmap.createBitmap(2_000, 1_800, Bitmap.Config.ARGB_8888)
+        val hasColumns = lines.any { it.x > upright.width / 2f }
         val raw = try {
             Canvas(upright).apply {
                 drawColor(Color.WHITE)
@@ -268,12 +269,15 @@ class MlKitOcrEngineTest {
                         line.baselineY,
                         Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             color = Color.BLACK
+                            // Keep single-column spacing independent of device font hinting.
+                            // The ruled columns use the original pixel-aligned layout.
+                            isLinearText = !hasColumns
                             textSize = line.textSize
                             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
                         },
                     )
                 }
-                if (lines.any { it.x > upright.width / 2f }) {
+                if (hasColumns) {
                     drawLine(
                         upright.width / 2f,
                         80f,

@@ -57,6 +57,9 @@ import org.synapseworks.pageharbor.document.capture.CameraAccess
         LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp).testTag("receipt-list"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(key = "receipt-item-1") { Text("Extract receipt", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() }) }
             item(key = "receipt-item-2") { Text("On-device Latin OCR suggests receipt fields. Verify every value against the printed receipt. Uncertain and missing values need review. Text stays inert; images, OCR and drafts stay temporary.") }
+            if (!allowed && s.phase in setOf(ReceiptPhase.CAMERA, ReceiptPhase.PAUSED)) {
+                item(key = "camera-settings") { CameraPermissionSettings() }
+            }
             when(s.phase) {
                 ReceiptPhase.CAMERA, ReceiptPhase.CAPTURING -> {
                     item(key = "receipt-item-4") { RmePrimaryButton(onClick = { allowCamera(s.owner, s.epoch) }, modifier = Modifier.fillMaxWidth().testTag("receipt-permission")) { Text("Allow camera") } }

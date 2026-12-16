@@ -24,8 +24,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -102,7 +103,7 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
                                 enabled = selected > 0,
                                 modifier = Modifier.testTag("capture-previous"),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.continuous_previous))
+                                Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.continuous_previous))
                             }
                             Text(
                                 stringResource(R.string.ocr_page_indicator, selected + 1, s.pages.size),
@@ -114,7 +115,7 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
                                 enabled = selected < s.pages.lastIndex,
                                 modifier = Modifier.testTag("capture-next"),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.continuous_next))
+                                Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(R.string.continuous_next))
                             }
                         }
                         if (s.pages.size > 1) {
@@ -161,6 +162,7 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
                             Text(stringResource(R.string.continuous_permission))
                             RmePrimaryButton(onClick = { launcher.launch(Manifest.permission.CAMERA) },
                                 modifier = Modifier.testTag("capture-permission")) { Text(stringResource(R.string.continuous_allow)) }
+                            CameraPermissionSettings()
                         }
                     } else if (s.paused) {
                         RmePrimaryButton(onClick = model::resume, modifier = Modifier.testTag("capture-resume")) {

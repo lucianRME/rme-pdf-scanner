@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-16
+
+- Search recognized text offline, select matches and preview a separate image-only redacted PDF.
+- Opt in to recovery of an unfinished scan and resume the last saved draft on your device.
+- Start document, receipt and ID scans from launcher shortcuts or the resizable widget.
+- Rotate pages directly, save edits to the library and export separate copies.
+- Review matched passages and related documents, set reminders and assemble PDF packets.
+- Choose whether to file new camera scans in Downloads. Manage optional computer delivery separately in RME Sync.
+- Improved redaction verification, Office previews, accessibility and memory handling during translation.
+- Added optional support links to the standalone APK. All scanning features remain free in both editions.
+
+See [release notes and verified downloads](docs/releases/v1.9.0.md).
+
 ## [1.8.0] - 2026-11-26
 
 - Added batch camera capture, guided ID capture, book splitting, perspective correction and reviewed cleanup tools.

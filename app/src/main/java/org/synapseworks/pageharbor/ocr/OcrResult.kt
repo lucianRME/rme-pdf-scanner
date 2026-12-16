@@ -1,5 +1,7 @@
 package org.synapseworks.pageharbor.ocr
 
+internal const val OCR_DOCUMENT_MATCH_LIMIT = 1000
+
 /**
  * In-memory text recognized from an OCR request, kept in the same order as its input pages.
  *

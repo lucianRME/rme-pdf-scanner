@@ -1,6 +1,14 @@
 package org.synapseworks.pageharbor.ui.sharesafe
 
+import android.app.Application
 import android.graphics.Bitmap
+import androidx.lifecycle.SavedStateHandle
+import org.synapseworks.pageharbor.document.redaction.SecureRedactedPdfPage
+import org.synapseworks.pageharbor.document.redaction.secureRedactionSha256
+import org.synapseworks.pageharbor.document.session.DocumentImageMetadata
+import org.synapseworks.pageharbor.document.sharesafe.ShareSafeCopyWorkflowViewModel
+import org.synapseworks.pageharbor.document.sharesafe.ShareSafeDocumentInput
+import org.synapseworks.pageharbor.document.sharesafe.ShareSafeDocumentPage
 import android.graphics.Color
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -257,8 +265,8 @@ class ShareSafeCopyScreenTest {
                 }
             }
 
-            composeRule.onNodeWithText("Save PDF").assertIsDisplayed()
-            composeRule.onNodeWithText("Share").assertIsDisplayed()
+            composeRule.onNodeWithText("Export PDF").assertIsDisplayed()
+            composeRule.onNodeWithText("Share PDF").assertIsDisplayed()
             composeRule.onNodeWithText("Change settings").assertIsDisplayed()
         } finally {
             prepared.artifact.ownedDirectory.deleteRecursively()
@@ -334,7 +342,7 @@ class ShareSafeCopyScreenTest {
             }
 
             val afterDrag = state.redactions.single().bounds
-            composeRule.onNodeWithText("→").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("Move redaction right").performScrollTo().performClick()
             composeRule.runOnIdle {
                 assertTrue(state.redactions.single().bounds.left > afterDrag.left)
             }
@@ -536,6 +544,45 @@ class ShareSafeCopyScreenTest {
         }
     }
 
+    @Test
+    fun largeTextCanSwitchRepeatedlyBetweenEditingAndReview() {
+        val file = syntheticPreview()
+        val model = ShareSafeCopyWorkflowViewModel(context.applicationContext as Application, SavedStateHandle())
+        val page = ShareSafeDocumentPage(
+            SecureRedactedPdfPage("test", file::inputStream, DocumentImageMetadata(file.length(), 1000, 500),
+                requireNotNull(secureRedactionSha256(file::inputStream)), emptyList()),
+            Uri.fromFile(file),
+        )
+        try {
+            composeRule.runOnUiThread {
+                model.open(ShareSafeDocumentInput("Synthetic", listOf(page), 0))
+                model.startSearch()
+                model.search!!.addManual()
+            }
+            composeRule.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                    PageHarborTheme(darkTheme = true) {
+                        FixedInsetViewport(320.dp, 568.dp) {
+                            screen(state = model.state, workflow = model)
+                        }
+                    }
+                }
+            }
+            composeRule.waitUntil(10_000) { model.search?.busy == false }
+            repeat(3) {
+                val preview = composeRule.onNodeWithText("Preview redactions")
+                composeRule.waitUntil(10_000) { runCatching { preview.assertIsEnabled() }.isSuccess }
+                preview.assertIsDisplayed().performClick()
+                composeRule.onNodeWithText("Create redacted copy").performScrollTo().assertIsDisplayed()
+                composeRule.onNodeWithText("Edit selection").performScrollTo().performClick()
+                composeRule.runOnIdle { assertEquals(1, model.search?.manual) }
+            }
+        } finally {
+            composeRule.runOnUiThread { model.close() }
+            file.delete()
+        }
+    }
+
     @Composable
     private fun screen(
         state: ShareSafeCopyWorkflowState,
@@ -545,8 +592,10 @@ class ShareSafeCopyScreenTest {
         onNext: () -> Unit = {},
         onSelectRedaction: (RedactionRegionId) -> Unit = {},
         onUpdateRedaction: (RedactionBounds) -> Unit = {},
+        workflow: ShareSafeCopyWorkflowViewModel? = null,
     ) = ShareSafeCopyScreen(
         state = state,
+        searchWorkflow = workflow,
         onBack = {},
         onRecipe = onRecipe,
         onPage = {},

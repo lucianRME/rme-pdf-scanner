@@ -1,6 +1,7 @@
 package org.synapseworks.pageharbor.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import org.synapseworks.pageharbor.image.ManualImageAdjustments
 import org.synapseworks.pageharbor.document.batch.SelectedPageBatchEditor
 import androidx.compose.material3.SnackbarHostState
@@ -136,6 +137,7 @@ fun PageHarborApp(
     onOpenDocx: () -> Unit = {},
     onOpenWorkflows: () -> Unit = {},
     onOpenRecycleBin: () -> Unit = {},
+    onOpenPacket: () -> Unit = {},
     onOpenLibraryOrganization: () -> Unit = {},
     onLibraryQueryChange: (String) -> Unit = {},
     onLibraryFolderSelected: (String?) -> Unit = {},
@@ -184,6 +186,8 @@ fun PageHarborApp(
     onPageMove: (Long, Int) -> Unit = { _, _ -> },
     onPageRemove: (Long) -> Unit = {},
     onSaveToLibrary: (String) -> Unit = {},
+    draftRecoveryEnabled: Boolean? = null,
+    onToggleDraftRecovery: () -> Unit = {},
     onExtractLibraryPages: (Set<String>, String, Boolean) -> Unit = { _, _, _ -> },
     onOcrSelectedPageChange: (Int) -> Unit = {},
     searchablePdfSaveState: SearchablePdfSaveState = SearchablePdfSaveState.Idle,
@@ -195,6 +199,7 @@ fun PageHarborApp(
     onSaveSearchablePdf: () -> Unit = {},
     onSaveSearchablePdfWithLanguage: ((OcrOperationSelection, Boolean) -> Unit)? = null,
     onSharePdf: () -> Unit = {},
+    onShareWithSync: (() -> Unit)? = null,
     onPasswordPdfExport: () -> Unit = {},
     onLocalPdfTools: () -> Unit = {},
     targetSizeWorkflowState: TargetSizeWorkflowState = TargetSizeWorkflowState.Hidden,
@@ -242,6 +247,8 @@ fun PageHarborApp(
     onCardCopyApplyRedactions: () -> Unit = {},
     shareSafeWorkflowState: ShareSafeCopyWorkflowState = ShareSafeCopyWorkflowState.Hidden,
     onOpenShareSafeCopy: () -> Unit = {},
+    onSearchRedact: (String) -> Unit = {},
+    searchWorkflow: org.synapseworks.pageharbor.document.sharesafe.ShareSafeCopyWorkflowViewModel? = null,
     onShareSafeRecipe: (ShareSafeRecipe) -> Unit = {},
     onShareSafePage: (Int) -> Unit = {},
     onShareSafeAddRedaction: () -> Unit = {},
@@ -316,6 +323,12 @@ fun PageHarborApp(
 ) {
     PageHarborTheme(darkTheme = darkTheme) {
         var currentScreen by rememberSaveable { mutableStateOf(screen) }
+        // Keep only indices and stable page identity across screen transitions, never document data.
+        val homeGrid = rememberLazyGridState()
+        val documentGrid = rememberLazyGridState()
+        var selectedPageId by rememberSaveable(documentOwnerToken, openedPageRequestId, documentPages.isEmpty()) {
+            mutableStateOf<Long?>(null)
+        }
         val snackbarHostState = remember { SnackbarHostState() }
         val coroutineScope = rememberCoroutineScope()
         val context = LocalContext.current
@@ -340,6 +353,7 @@ fun PageHarborApp(
         var backupEncryption by remember { mutableStateOf(BackupEncryptionUiState()) }
         val scanCancelledMessage = stringResource(R.string.home_scan_cancelled)
         val scannerErrorMessage = stringResource(R.string.home_scanner_error)
+        val pdfCancelledMessage = stringResource(R.string.editor_export_cancelled)
         val pdfSourceMissingMessage = stringResource(R.string.pdf_save_source_missing)
         val sourceTooLargeMessage = stringResource(R.string.document_source_too_large)
         val pdfDestinationUnavailableMessage = stringResource(R.string.pdf_save_destination_unavailable)
@@ -681,6 +695,7 @@ fun PageHarborApp(
             shareSafeWorkflowState != ShareSafeCopyWorkflowState.CardCopyHandoff ->
             ShareSafeCopyScreen(
                 state = shareSafeWorkflowState,
+                searchWorkflow = searchWorkflow,
                 onBack = onShareSafeBack,
                 onRecipe = onShareSafeRecipe,
                 onPage = onShareSafePage,
@@ -750,6 +765,7 @@ fun PageHarborApp(
         )
         currentScreen == PageHarborScreen.OcrResult && ocrUiState is OcrUiState.Success -> {
             OcrResultScreen(
+                onSearchRedact = onSearchRedact,
                 result = ocrUiState.result,
                 pageUris = scannedPageUris,
                 pageMetadata = documentPages.map(DocumentPage::imageMetadata),
@@ -809,7 +825,8 @@ fun PageHarborApp(
             searchablePdfSaveState = searchablePdfSaveState,
             documentPages = documentPages,
             libraryDocument = libraryDocument,
-            openedPageRequestId = openedPageRequestId,
+            selectedPageId = selectedPageId,
+            onSelectPage = { selectedPageId = it },
             openedPagePersistentId = openedPagePersistentId,
             pageToolsRequestId = pageToolsRequestId,
             libraryFolders = libraryUiState.folders,
@@ -865,19 +882,23 @@ fun PageHarborApp(
                 }
             },
             onSharePdf = onSharePdf,
+            onShareWithSync = onShareWithSync,
             onPasswordPdfExport = onPasswordPdfExport,
             onLocalPdfTools = onLocalPdfTools,
             onFitUploadLimit = onOpenFitUploadLimit,
             onShareSafeCopy = onOpenShareSafeCopy,
+            onSearchRedact = { onSearchRedact("") },
             onExportPages = onExportPages,
-            onRecognizeText = {
+            onRecognizeText = { index ->
+                onOcrSelectedPageChange(index)
                 if (onRecognizeTextWithLanguage != null) {
                     ocrOperationPrompt = OcrOperationPrompt.RECOGNIZE_TEXT
                 } else {
                     onRecognizeText()
                 }
             },
-            onViewRecognizedText = {
+            onViewRecognizedText = { index ->
+                onOcrSelectedPageChange(index)
                 if (libraryDocument != null) onOpenOcrReview()
                 else navigateTo(PageHarborScreen.OcrResult)
             },
@@ -887,6 +908,10 @@ fun PageHarborApp(
             onDiscard = { navigateTo(PageHarborScreen.Home); onClearScanResult() },
         )
         else -> LibraryHomeScreen(
+            homeGrid = homeGrid,
+            documentGrid = documentGrid,
+            draftRecoveryEnabled = draftRecoveryEnabled,
+            onToggleDraftRecovery = onToggleDraftRecovery,
             snackbarHostState = snackbarHostState,
             libraryUiState = libraryUiState,
             hasLibraryDocuments = libraryHasDocuments,
@@ -909,6 +934,7 @@ fun PageHarborApp(
             onOpenText = onOpenText,
             onOpenWorkflows = onOpenWorkflows,
             onOpenRecycleBin = onOpenRecycleBin,
+            onOpenPacket = onOpenPacket,
             onOpenOrganization = onOpenLibraryOrganization,
             onQueryChange = onLibraryQueryChange,
             onFolderSelected = onLibraryFolderSelected,
@@ -1102,6 +1128,7 @@ fun PageHarborApp(
                 }
 
                 PdfSaveState.Saved -> pdfSavedMessage
+                PdfSaveState.Cancelled -> pdfCancelledMessage
 
                 PdfSaveState.Idle,
                 PdfSaveState.ChoosingDestination,

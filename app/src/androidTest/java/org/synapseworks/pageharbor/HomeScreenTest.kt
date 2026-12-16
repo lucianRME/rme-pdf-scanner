@@ -1,6 +1,11 @@
 package org.synapseworks.pageharbor
 
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
@@ -218,7 +223,7 @@ class HomeScreenTest {
         tool("Import files").assertIsDisplayed()
         tool("Merge documents").assertIsDisplayed()
         tool("Split or extract pages").assertIsDisplayed()
-        tool("Fit upload limit. Create a PDF under a chosen file-size limit.").assertIsDisplayed()
+        tool("Compress PDF. Create a PDF under a chosen file-size limit.").assertIsDisplayed()
         tool("ID / card copy. Front and back on one PDF page.").assertIsDisplayed().assertIsEnabled()
         tool("Extract text with OCR").assertIsDisplayed()
         composeTestRule.onNodeWithTag("library-scan-fab").assertIsDisplayed()
@@ -228,6 +233,19 @@ class HomeScreenTest {
         composeTestRule.onNodeWithText("Suggest a feature").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Share RME").performScrollTo().assertIsDisplayed()
         composeTestRule.onAllNodesWithContentDescription("Scan").assertCountEquals(0)
+    }
+
+    @Test
+    fun captureToolCardsShareRowHeightWithWrappedLabels() {
+        composeTestRule.setContent { PageHarborApp() }
+        composeTestRule.onNodeWithText("Tools").performClick()
+        val cards = listOf("Import files", "ID / card copy", "Google auto scan", "Scan QR code")
+            .map { composeTestRule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        val rows = cards.groupBy { it.top }
+        assertTrue(rows.values.any { it.size > 1 })
+        rows.values.forEach { row ->
+            row.forEach { card -> assertEquals(row.first().bottom, card.bottom, 1f) }
+        }
     }
 
     @Test
@@ -657,9 +675,9 @@ class HomeScreenTest {
         }
 
         composeTestRule.onNodeWithText("Tools").performClick()
-        tool("Fit upload limit. Create a PDF under a chosen file-size limit.").performClick()
+        tool("Compress PDF. Create a PDF under a chosen file-size limit.").performClick()
         composeTestRule.onNodeWithText("Saved document 1").performClick()
-        composeTestRule.onNodeWithContentDescription("Continue: Fit upload limit").performClick()
+        composeTestRule.onNodeWithContentDescription("Continue: Compress PDF").performClick()
 
         composeTestRule.waitForIdle()
         assertEquals(1, openCount)
@@ -687,9 +705,9 @@ class HomeScreenTest {
         }
 
         composeTestRule.onNodeWithText("Tools").performClick()
-        tool("Share-safe copy. Create a local copy with optional redaction, purpose watermark and file-size limit.").performClick()
+        tool("Share-Safe copy. Create a local copy with optional redaction, purpose watermark and file-size limit.").performClick()
         composeTestRule.onNodeWithText("Saved document 1").performClick()
-        composeTestRule.onNodeWithContentDescription("Continue: Share-safe copy").performClick()
+        composeTestRule.onNodeWithContentDescription("Continue: Share-Safe copy").performClick()
 
         composeTestRule.waitForIdle()
         assertEquals(1, openCount)
@@ -714,7 +732,7 @@ class HomeScreenTest {
         }
 
         composeTestRule.onNodeWithText("Tools").performClick()
-        tool("Share-safe copy. Create a local copy with optional redaction, purpose watermark and file-size limit.").performClick()
+        tool("Share-Safe copy. Create a local copy with optional redaction, purpose watermark and file-size limit.").performClick()
         composeTestRule.onNodeWithText("Choose a document").assertIsDisplayed()
         composeTestRule.onNode(hasText("Import files") and hasAnyAncestor(isDialog())).performClick()
         composeTestRule.runOnIdle {
@@ -742,7 +760,7 @@ class HomeScreenTest {
         }
 
         composeTestRule.onNodeWithText("Tools").performClick()
-        tool("Share-safe copy. Create a local copy with optional redaction, purpose watermark and file-size limit.").performClick()
+        tool("Share-Safe copy. Create a local copy with optional redaction, purpose watermark and file-size limit.").performClick()
         composeTestRule.onNode(hasText("Import files") and hasAnyAncestor(isDialog())).performClick()
         composeTestRule.runOnIdle { importState = DocumentImportUiState.Cancelled }
 
@@ -762,7 +780,7 @@ class HomeScreenTest {
         }
 
         openDocumentMore()
-        composeTestRule.onNodeWithText("Fit upload limit").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Compress PDF").assertIsDisplayed().performClick()
 
         assertEquals(1, openCount)
     }
@@ -779,7 +797,7 @@ class HomeScreenTest {
         }
 
         openDocumentMore()
-        composeTestRule.onNodeWithText("Share-safe copy").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Share-Safe copy").assertIsDisplayed().performClick()
 
         assertEquals(1, openCount)
     }
@@ -1035,12 +1053,14 @@ class HomeScreenTest {
         }
 
         composeTestRule.onNodeWithText("Document").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Page 1 of 3").assertIsDisplayed()
-        listOf("Add", "Edit", "OCR", "Share", "More").forEach { action ->
+        composeTestRule.onNodeWithContentDescription("Page 1 of 3").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsDisplayed()
+        listOf("Add", "Edit", "OCR", "More").forEach { action ->
             composeTestRule.onNodeWithText(action).assertIsDisplayed()
         }
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsDisplayed()
         openDocumentMore()
-        listOf("Export PDF", "Save searchable PDF", "Export Pages").forEach { action ->
+        listOf("Export searchable PDF", "Export Pages").forEach { action ->
             documentMoreAction(action).performScrollTo().assertIsDisplayed()
         }
     }
@@ -1057,7 +1077,8 @@ class HomeScreenTest {
         composeTestRule.onAllNodesWithText("Home").assertCountEquals(0)
         composeTestRule.onAllNodesWithText("Documents").assertCountEquals(0)
         composeTestRule.onAllNodesWithText("Tools").assertCountEquals(0)
-        listOf("Add", "Edit", "OCR", "Share", "More").forEach { action ->
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsDisplayed()
+        listOf("Add", "Edit", "OCR", "More").forEach { action ->
             composeTestRule.onNodeWithText(action).assertIsDisplayed()
         }
     }
@@ -1142,9 +1163,7 @@ class HomeScreenTest {
             )
         }
 
-        openDocumentMore()
-        documentMoreAction("Export PDF")
-            .performScrollTo()
+        composeTestRule.onNodeWithTag("document-export-pdf")
             .assertIsDisplayed()
             .assertIsEnabled()
     }
@@ -1162,7 +1181,7 @@ class HomeScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Share")
+        composeTestRule.onNodeWithContentDescription("Share PDF")
             .assertIsDisplayed()
             .assertIsEnabled()
     }
@@ -1180,12 +1199,10 @@ class HomeScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Share")
+        composeTestRule.onNodeWithContentDescription("Share PDF")
             .assertIsDisplayed()
             .assertIsEnabled()
-        openDocumentMore()
-        documentMoreAction("Export PDF")
-            .performScrollTo()
+        composeTestRule.onNodeWithTag("document-export-pdf")
             .assertIsDisplayed()
             .assertIsEnabled()
     }
@@ -1203,12 +1220,12 @@ class HomeScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Share").assertIsNotEnabled()
-        composeTestRule.onNodeWithText("OCR").assertIsNotEnabled()
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("document-ocr").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsNotEnabled()
         openDocumentMore()
-        documentMoreAction("Export PDF").assertIsNotEnabled()
         composeTestRule.onNodeWithText("Export Pages").performScrollTo().assertIsNotEnabled()
-        composeTestRule.onNodeWithText("Save searchable PDF").performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Export searchable PDF").performScrollTo().assertIsNotEnabled()
     }
 
     @Test
@@ -1288,7 +1305,7 @@ class HomeScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Share").performClick()
+        composeTestRule.onNodeWithContentDescription("Share PDF").performClick()
 
         assertEquals(1, shareClickCount)
     }
@@ -1331,9 +1348,7 @@ class HomeScreenTest {
             )
         }
 
-        openDocumentMore()
-        documentMoreAction("Export PDF")
-            .performScrollTo()
+        composeTestRule.onNodeWithTag("document-export-pdf")
             .assertIsDisplayed()
             .assertIsNotEnabled()
         composeTestRule.onNodeWithText("Saving PDF…")
@@ -1355,9 +1370,7 @@ class HomeScreenTest {
             )
         }
 
-        openDocumentMore()
-        documentMoreAction("Export PDF")
-            .performScrollTo()
+        composeTestRule.onNodeWithTag("document-export-pdf")
             .assertIsDisplayed()
             .assertIsNotEnabled()
     }
@@ -1376,9 +1389,8 @@ class HomeScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Share").assertIsNotEnabled()
-        openDocumentMore()
-        documentMoreAction("Export PDF")
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("document-export-pdf")
             .assertIsDisplayed()
             .assertIsEnabled()
         composeTestRule.onNodeWithText("Preparing share…")
@@ -1411,7 +1423,7 @@ class HomeScreenTest {
         composeTestRule.onNodeWithText("Exporting page 2 of 3…")
             .assertNodeExists()
             .assertIsDisplayed()
-        documentMoreAction("Export PDF").performScrollTo().assertIsEnabled()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsEnabled()
     }
 
     @Test
@@ -1454,8 +1466,7 @@ class HomeScreenTest {
         }
 
         composeTestRule.onNodeWithText("PDF saved").assertIsDisplayed()
-        openDocumentMore()
-        documentMoreAction("Export PDF").assertIsEnabled()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsEnabled()
     }
 
     @Test
@@ -1512,9 +1523,7 @@ class HomeScreenTest {
             )
         }
 
-        openDocumentMore()
-        documentMoreAction("Export PDF")
-            .performScrollTo()
+        composeTestRule.onNodeWithTag("document-export-pdf")
             .assertIsDisplayed()
             .assertIsEnabled()
         composeTestRule.onAllNodesWithText("Saving PDF…").assertCountEquals(0)
@@ -1583,7 +1592,7 @@ class HomeScreenTest {
         val disclosures = listOf(
             "RME processes your documents on this device.",
             "Save to RME keeps a private library copy. Deleted documents stay in the Recycle bin until you permanently delete them or clear app data.",
-            "Document scan uses the Google scanner. RME asks for camera access when you choose direct capture for continuous scans, QR codes, cards, receipts or tables. You can also import a file.",
+            "Document, Batch, Book, QR, business card, receipt and table capture use the camera when you allow it. Google auto scan manages its own camera access. You can also import a file.",
             "RME PDF Scanner does not operate cloud storage.",
             "You choose where to save or share copies. The destination may have its own cloud storage.",
             "RME PDF Scanner does not operate advertising, tracking, or analytics.",
@@ -1673,7 +1682,7 @@ class HomeScreenTest {
         composeTestRule.setContent {
             PageHarborApp(scannerSpikeState = scanSummary(jpegPageCount = 0))
         }
-        composeTestRule.onNodeWithText("OCR").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("document-ocr").assertDoesNotExist()
     }
 
     @Test
@@ -1698,7 +1707,7 @@ class HomeScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithContentDescription("OCR").performClick()
+        composeTestRule.onNodeWithText("OCR").performClick()
 
         assertEquals(1, callCount)
     }
@@ -1714,14 +1723,14 @@ class HomeScreenTest {
         }
 
         openDocumentMore()
-        composeTestRule.onNodeWithText("Save searchable PDF")
+        composeTestRule.onNodeWithText("Export searchable PDF")
             .performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
 
         composeTestRule.runOnIdle { pages.value = emptyList() }
 
-        composeTestRule.onNodeWithText("Save searchable PDF").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Export searchable PDF").assertIsNotEnabled()
     }
 
     @Test
@@ -1738,13 +1747,13 @@ class HomeScreenTest {
         }
 
         openDocumentMore()
-        composeTestRule.onNodeWithText("Save searchable PDF").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Export searchable PDF").performScrollTo().performClick()
         assertEquals(1, callCount)
 
         composeTestRule.runOnIdle { state.value = SearchablePdfSaveState.ChoosingDestination }
 
         openDocumentMore()
-        composeTestRule.onNodeWithText("Save searchable PDF")
+        composeTestRule.onNodeWithText("Export searchable PDF")
             .performScrollTo()
             .assertIsNotEnabled()
         composeTestRule.onAllNodesWithText("Preparing searchable PDF…").assertCountEquals(0)
@@ -1765,19 +1774,19 @@ class HomeScreenTest {
         }
 
         openDocumentMore()
-        composeTestRule.onNodeWithText("Save searchable PDF").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Export searchable PDF").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Cancel").performClick()
         composeTestRule.runOnIdle { assertTrue(confirmations.isEmpty()) }
 
         openDocumentMore()
-        composeTestRule.onNodeWithText("Save searchable PDF").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Export searchable PDF").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Recognize text").performClick()
         composeTestRule.runOnIdle {
             assertEquals(listOf(OcrOperationSelection.UseDefault), confirmations)
         }
 
         openDocumentMore()
-        composeTestRule.onNodeWithText("Save searchable PDF").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Export searchable PDF").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Latin").performClick()
         composeTestRule.onNodeWithText("Recognize text").performClick()
         composeTestRule.runOnIdle {
@@ -1813,7 +1822,7 @@ class HomeScreenTest {
             composeTestRule.runOnIdle { state.value = progressState }
             composeTestRule.onNodeWithText(message).assertIsDisplayed()
             openDocumentMore()
-            composeTestRule.onNodeWithText("Save searchable PDF")
+            composeTestRule.onNodeWithText("Export searchable PDF")
                 .performScrollTo()
                 .assertIsNotEnabled()
             composeTestRule.onNodeWithContentDescription("Close sheet").performClick()
@@ -1832,13 +1841,13 @@ class HomeScreenTest {
         }
         composeTestRule.onNodeWithText("Searchable PDF saved").assertIsDisplayed()
         openDocumentMore()
-        composeTestRule.onNodeWithText("Save searchable PDF").assertIsEnabled()
+        composeTestRule.onNodeWithText("Export searchable PDF").assertIsEnabled()
         composeTestRule.onNodeWithContentDescription("Close sheet").performClick()
 
         composeTestRule.runOnIdle { state.value = SearchablePdfSaveState.Cancelled }
         composeTestRule.onNodeWithText("Searchable PDF save cancelled.").assertIsDisplayed()
         openDocumentMore()
-        composeTestRule.onNodeWithText("Save searchable PDF").assertIsEnabled()
+        composeTestRule.onNodeWithText("Export searchable PDF").assertIsEnabled()
         composeTestRule.onNodeWithContentDescription("Close sheet").performClick()
 
         composeTestRule.runOnIdle {
@@ -1858,10 +1867,10 @@ class HomeScreenTest {
             )
         }
 
-        composeTestRule.onNodeWithText("Share").assertIsEnabled()
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsEnabled()
         composeTestRule.onNodeWithText("OCR").assertIsEnabled()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsEnabled()
         openDocumentMore()
-        documentMoreAction("Export PDF").assertIsEnabled()
         composeTestRule.onNodeWithText("Export Pages").performScrollTo().assertIsEnabled()
     }
 
@@ -1881,11 +1890,11 @@ class HomeScreenTest {
 
         composeTestRule.onNode(
             SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
-                .and(hasText("Page 1 of 2")),
+                .and(hasContentDescription("Page 1 of 2")),
         ).assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Previous page").assertIsNotEnabled()
         composeTestRule.onNodeWithContentDescription("Next page").performClick()
-        composeTestRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Page 2 of 2").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Next page").assertIsNotEnabled()
         openDocumentEdit()
         composeTestRule.onNodeWithText("Filter").performScrollTo().performClick()
@@ -1915,7 +1924,7 @@ class HomeScreenTest {
             composeTestRule.onNodeWithContentDescription("Next page").performClick()
         }
 
-        composeTestRule.onNodeWithText("Page 20 of 20").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Page 20 of 20").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Next page").assertIsNotEnabled()
         openDocumentAdd()
         composeTestRule.onNodeWithText("Scan pages").assertIsEnabled().performClick()
@@ -1931,7 +1940,8 @@ class HomeScreenTest {
             )
         }
 
-        listOf("Add", "Edit", "OCR", "Share", "More").forEach { action ->
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsDisplayed()
+        listOf("Add", "Edit", "OCR", "More").forEach { action ->
             composeTestRule.onNodeWithText(action).assertIsDisplayed()
         }
         openDocumentEdit()
@@ -1940,8 +1950,9 @@ class HomeScreenTest {
             composeTestRule.onAllNodesWithText(label).assertCountEquals(1)
         }
         composeTestRule.onNodeWithText("Done").performClick()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsDisplayed()
         openDocumentMore()
-        listOf("Export PDF", "Save searchable PDF", "Export Pages", "Discard").forEach { action ->
+        listOf("Export searchable PDF", "Export Pages", "Discard").forEach { action ->
             documentMoreAction(action).performScrollTo().assertIsDisplayed()
         }
     }
@@ -1960,8 +1971,8 @@ class HomeScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Page 1 of 2").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithContentDescription("Page 1 of 2").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithText("Filter").assertIsDisplayed()
         composeTestRule.onNodeWithText("Done").assertIsDisplayed()
     }
@@ -1978,9 +1989,9 @@ class HomeScreenTest {
 
         composeTestRule.onNodeWithText("OCR").assertIsNotEnabled()
         composeTestRule.onNodeWithText("Recognizing text…").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Share").assertIsEnabled()
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsEnabled()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsEnabled()
         openDocumentMore()
-        documentMoreAction("Export PDF").assertIsEnabled()
         composeTestRule.onNodeWithText("Export Pages").performScrollTo().assertIsEnabled()
     }
 
@@ -2041,15 +2052,14 @@ class HomeScreenTest {
         ).assertIsDisplayed()
         composeTestRule.onNodeWithText("Scan").performClick()
         composeTestRule.onNodeWithContentDescription("Document preview, page 1 of 2")
-            .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("Previous page").performScrollTo().assertIsNotEnabled()
-        composeTestRule.onNodeWithText("Next page").performClick()
-        composeTestRule.onNodeWithText("Text").performScrollTo().performClick()
+        composeTestRule.onNodeWithContentDescription("Previous page").assertIsNotEnabled()
+        composeTestRule.onNodeWithContentDescription("Next page").performClick()
+        composeTestRule.onNodeWithText("Text").performClick()
 
         composeTestRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
         composeTestRule.onNodeWithText("Second page text").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Next page").assertIsNotEnabled()
+        composeTestRule.onNodeWithContentDescription("Next page").assertIsNotEnabled()
     }
 
     @Test
@@ -2075,7 +2085,7 @@ class HomeScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("OCR").performClick()
+        composeTestRule.onNodeWithText("OCR").performClick()
         composeTestRule.onNodeWithText("Heading\n  Preserved indentation")
             .performScrollTo()
             .assertIsDisplayed()
@@ -2155,9 +2165,9 @@ class HomeScreenTest {
         composeTestRule.onNodeWithText("Clear").performClick()
 
         assertEquals(1, clearCallCount)
-        composeTestRule.onNodeWithText("Share").assertIsEnabled()
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsEnabled()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsEnabled()
         openDocumentMore()
-        documentMoreAction("Export PDF").assertIsEnabled()
         composeTestRule.onNodeWithText("Export Pages").performScrollTo().assertIsEnabled()
     }
 
@@ -2260,8 +2270,7 @@ class HomeScreenTest {
         composeTestRule.onNodeWithText("PDF saved")
             .assertNodeExists()
             .assertIsDisplayed()
-        openDocumentMore()
-        documentMoreAction("Export PDF").assertIsEnabled()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsEnabled()
     }
 
     @Test
@@ -2279,8 +2288,7 @@ class HomeScreenTest {
         composeTestRule.onNodeWithText("PDF could not be saved. Try another destination.")
             .assertIsDisplayed()
         composeTestRule.onAllNodesWithText("FileNotFoundException").assertCountEquals(0)
-        openDocumentMore()
-        documentMoreAction("Export PDF").assertIsEnabled()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsEnabled()
     }
 
     @Test
@@ -2296,12 +2304,12 @@ class HomeScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Edit").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("document-edit").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithText("Filter").assertIsDisplayed()
         composeTestRule.onNodeWithText("Done").performClick()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsDisplayed()
         openDocumentMore()
-        documentMoreAction("Export PDF").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Save searchable PDF").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Export searchable PDF").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Discard").performScrollTo().assertIsDisplayed()
     }
 
@@ -2376,9 +2384,9 @@ class HomeScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("OCR").performClick()
+        composeTestRule.onNodeWithText("OCR").performClick()
         composeTestRule.onNodeWithText("Page 1 of 2").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Next page").performScrollTo().performClick()
+        composeTestRule.onNodeWithContentDescription("Next page").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
     }
 
@@ -2393,9 +2401,10 @@ class HomeScreenTest {
         }
 
         composeTestRule.onNodeWithText("OCR").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Share").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Share PDF").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsDisplayed()
         openDocumentMore()
-        listOf("Export PDF", "Save searchable PDF").forEach { action ->
+        listOf("Export searchable PDF").forEach { action ->
             documentMoreAction(action).performScrollTo().assertIsDisplayed()
         }
     }
@@ -2406,11 +2415,144 @@ class HomeScreenTest {
         return composeTestRule.onNode(tile)
     }
 
+    @Test
+    fun pageNavigationHasIndependentTargetsAndStopsAtBothEnds() {
+        composeTestRule.setContent {
+            PageHarborApp(
+                scannerSpikeState = scanSummary(jpegPageCount = 3),
+                documentPages = (1L..3L).map(::documentPage),
+            )
+        }
+        val previous = composeTestRule.onNodeWithContentDescription("Previous page")
+        val next = composeTestRule.onNodeWithContentDescription("Next page")
+        val back = composeTestRule.onNodeWithContentDescription("Back")
+        fun checkPage(number: Int) {
+            val current = composeTestRule.onNodeWithContentDescription("Page $number of 3")
+            listOf(back, previous, current, next).forEach {
+                it.assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            }
+            back.assertIsEnabled()
+            if (number == 1) previous.assertIsNotEnabled() else previous.assertIsEnabled()
+            if (number == 3) next.assertIsNotEnabled() else next.assertIsEnabled()
+        }
+        checkPage(1)
+        next.performClick()
+        checkPage(2)
+        next.performClick()
+        checkPage(3)
+        previous.performClick()
+        checkPage(2)
+        previous.performClick()
+        checkPage(1)
+    }
+
+    @Test
+    fun scrolledPageToolsKeepNextAccessible() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val minimum = with(composeTestRule.density) { 48.dp.roundToPx() }
+        composeTestRule.setContent {
+            val density = Density(LocalDensity.current.density, fontScale = 2f)
+            CompositionLocalProvider(LocalDensity provides density) {
+                Box(androidx.compose.ui.Modifier.size(320.dp, 600.dp)) {
+                    PageHarborApp(
+                        scannerSpikeState = scanSummary(jpegPageCount = 3),
+                        documentPages = (1L..3L).map {
+                            documentPage(it).copy(filter = DocumentFilter.GRAYSCALE)
+                        },
+                    )
+                }
+            }
+        }
+        // Compose layout sizes alone miss clipping by a scrolled sibling in the platform tree.
+        fun nextButton(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (node.contentDescription == "Next page") {
+                return generateSequence(node) { it.parent }.firstOrNull { it.isClickable }
+            }
+            return (0 until node.childCount).firstNotNullOfOrNull { i ->
+                node.getChild(i)?.let { nextButton(it) }
+            }
+        }
+        val next = composeTestRule.onNodeWithContentDescription("Next page")
+        next.performClick()
+        composeTestRule.onNodeWithTag("document-compare-enhancement").performScrollTo().assertIsDisplayed()
+        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(5_000) {
+            val button = automation.rootInActiveWindow?.let { nextButton(it) } ?: return@waitUntil false
+            val bounds = Rect().also(button::getBoundsInScreen)
+            button.isEnabled && bounds.width() >= minimum && bounds.height() >= minimum
+        }
+        next.performClick()
+        composeTestRule.onNodeWithContentDescription("Page 3 of 3").assertIsDisplayed()
+    }
+
+    @Test
+    fun pageSelectionSurvivesOcrAndQuickRotateTargetsThatPage() {
+        val ocrPage = mutableStateOf(0)
+        var rotated = 0L
+        composeTestRule.setContent {
+            PageHarborApp(
+                scannerSpikeState = scanSummary(jpegPageCount = 2),
+                documentPages = listOf(documentPage(1L), documentPage(2L)),
+                onPageRotate = { rotated = it },
+                ocrSelectedPageIndex = ocrPage.value,
+                onOcrSelectedPageChange = { ocrPage.value = it },
+                ocrUiState = OcrUiState.Success(
+                    OcrResult(listOf(
+                        OcrPageResult(pageIndex = 0, text = "Synthetic first"),
+                        OcrPageResult(pageIndex = 1, text = "Synthetic second"),
+                    )),
+                ),
+            )
+        }
+        composeTestRule.onNodeWithContentDescription("Next page").performClick()
+        composeTestRule.onNodeWithTag("document-ocr").performClick()
+        composeTestRule.onNodeWithText("Page 2 of 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Synthetic second").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Export searchable PDF").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Back").performClick()
+        composeTestRule.onNodeWithContentDescription("Page 2 of 2").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("document-rotate").performClick()
+        assertEquals(2L, rotated)
+    }
+
+    @Test
+    fun startingOcrPassesTheSelectedPageBeforeRecognition() {
+        var selection = 0
+        var requested = -1
+        composeTestRule.setContent {
+            PageHarborApp(
+                scannerSpikeState = scanSummary(jpegPageCount = 3),
+                documentPages = (1L..3L).map(::documentPage),
+                onOcrSelectedPageChange = { selection = it },
+                onRecognizeText = { requested = selection },
+            )
+        }
+        composeTestRule.onNodeWithContentDescription("Next page").performClick()
+        composeTestRule.onNodeWithTag("document-ocr").performClick()
+        assertEquals(1, requested)
+    }
+
+    @Test
+    fun cancelledPdfExportShowsFeedbackAndAllowsRetry() {
+        var retries = 0
+        composeTestRule.setContent {
+            PageHarborApp(
+                scannerSpikeState = scanSummary(1),
+                documentPages = listOf(documentPage(1L)),
+                pdfSaveState = PdfSaveState.Cancelled,
+                onSavePdf = { retries++ },
+            )
+        }
+        composeTestRule.onNodeWithText("PDF export cancelled.").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("document-export-pdf").assertIsEnabled().performClick()
+        assertEquals(1, retries)
+    }
+
     private fun documentMoreAction(label: String): SemanticsNodeInteraction =
         composeTestRule.onNode(hasText(label) and hasAnyAncestor(hasTestTag("document-more-sheet")))
 
     private fun openDocumentMore() {
-        composeTestRule.onNodeWithContentDescription("More").performClick()
+        composeTestRule.onNodeWithTag("document-more").performClick()
         composeTestRule.onNodeWithText("Document actions").assertIsDisplayed()
     }
 

@@ -1467,7 +1467,10 @@ class Phase2bBackupRestoreStressInstrumentedTest {
         const val PRIVATE_BACKUP_SPOOL_DIRECTORY = ".portable-backup-spool"
         const val DATABASE_BATCH_SIZE = 256
         const val BACKUP_OCR_PAGE_BATCH_SIZE = 32
-        const val BACKUP_MAX_BIND_ARGUMENTS = 8L
+        // The longest OCR keyset query binds row, page and revision twice, then ordinal
+        // and LIMIT. The optional single-document scope has two fixed placeholders.
+        // None of these counts may grow with the number of documents or OCR lines.
+        const val BACKUP_MAX_BIND_ARGUMENTS = 8L + 2L
         const val BACKUP_QUERY_BASE_ALLOWANCE = 64L
         const val BACKUP_QUERIES_PER_OCR_BATCH_ALLOWANCE = 8L
         const val BACKUP_QUERIES_PER_DOCUMENT_BATCH_ALLOWANCE = 4L

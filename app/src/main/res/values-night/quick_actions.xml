@@ -1,0 +1,4 @@
+<resources>
+    <color name="scan_background">#42D6C3</color>
+    <color name="scan_foreground">#00201B</color>
+</resources>

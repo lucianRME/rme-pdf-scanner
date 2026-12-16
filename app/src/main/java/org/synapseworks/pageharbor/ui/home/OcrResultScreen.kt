@@ -48,9 +48,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.LayersClear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +77,7 @@ import org.synapseworks.pageharbor.image.bitmapDisplaySize
 import org.synapseworks.pageharbor.image.decodeDisplayBitmap
 import org.synapseworks.pageharbor.image.BitmapDisplaySize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -113,6 +118,7 @@ fun OcrResultScreen(
     onClearRecognizedText: () -> Unit,
     onCopyText: (String) -> Unit,
     onSaveSearchablePdf: (() -> Unit)? = null,
+    onSearchRedact: ((String) -> Unit)? = null,
     onChangeScript: (() -> Unit)? = null,
     pageRotations: List<DocumentPageRotation> = emptyList(),
 ) {
@@ -137,6 +143,11 @@ fun OcrResultScreen(
     var findOpen by rememberSaveable { mutableStateOf(false) }
     // OCR content and search terms may be sensitive. Keep the query only in this composition.
     var query by remember(result) { mutableStateOf("") }
+    fun closeSearch() {
+        findOpen = false
+        query = ""
+    }
+    androidx.activity.compose.BackHandler(enabled = findOpen && !showSource) { closeSearch() }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var spellingOpen by remember(result, selectedIndex) { mutableStateOf(false) }
@@ -192,24 +203,29 @@ fun OcrResultScreen(
         bottomBar = {
             if (!showSource && copyPayload != null) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Row(
-                        Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
-                            .padding(horizontal = 16.dp, vertical = 8.dp).height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    Box(
+                        Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        if (pageCount > 1) {
-                            RmeSecondaryButton(
-                                modifier = Modifier.weight(1f),
-                                enabled = pageText.isNotBlank(),
-                                onClick = { onCopyText(pageText) },
-                            ) { Text(stringResource(R.string.ocr_copy_page), textAlign = TextAlign.Center) }
-                        }
-                        RmePrimaryButton(
-                            modifier = Modifier.weight(1f),
-                            onClick = { onCopyText(copyPayload) },
+                        Row(
+                            Modifier.widthIn(max = PageHarborLayout.readingContentMaxWidth).fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp).height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         ) {
-                            Text(stringResource(if (pageCount == 1) R.string.ocr_copy_action else R.string.ocr_copy_all),
-                                textAlign = TextAlign.Center)
+                            if (pageCount > 1) {
+                                RmeSecondaryButton(
+                                    modifier = Modifier.weight(1f),
+                                    enabled = pageText.isNotBlank(),
+                                    onClick = { onCopyText(pageText) },
+                                ) { Text(stringResource(R.string.ocr_copy_page), textAlign = TextAlign.Center) }
+                            }
+                            RmePrimaryButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { onCopyText(copyPayload) },
+                            ) {
+                                Text(stringResource(if (pageCount == 1) R.string.ocr_copy_action else R.string.ocr_copy_all),
+                                    textAlign = TextAlign.Center)
+                            }
                         }
                     }
                 }
@@ -221,9 +237,15 @@ fun OcrResultScreen(
                     Text(
                         modifier = Modifier.semantics { heading() },
                         text = stringResource(R.string.ocr_result_heading),
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 },
                 actions = {
+                    if (onSaveSearchablePdf != null) {
+                        RmeIconButton(onClick = onSaveSearchablePdf, modifier = Modifier.testTag("ocr-export-searchable")) {
+                            Icon(Icons.Default.PictureAsPdf, stringResource(R.string.searchable_pdf_save_action))
+                        }
+                    }
                     if (textFoundPageCount > 0) {
                         RmeIconButton(onClick = {
                             findOpen = !findOpen
@@ -241,12 +263,6 @@ fun OcrResultScreen(
                             Icon(Icons.Default.MoreVert, stringResource(R.string.ocr_text_options))
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            if (onSaveSearchablePdf != null) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.searchable_pdf_save_action)) },
-                                    onClick = { menuOpen = false; onSaveSearchablePdf() },
-                                )
-                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.ocr_recognize_again_action)) },
                                 onClick = { menuOpen = false; onRecognizeAgain() },
@@ -259,7 +275,7 @@ fun OcrResultScreen(
                     }
                 },
                 navigationIcon = {
-                    RmeIconButton(onClick = { if (showSource) showSource = false else onBack() }) {
+                    RmeIconButton(onClick = { if (showSource) showSource = false else if (findOpen) closeSearch() else onBack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.ocr_back_action),
@@ -278,19 +294,26 @@ fun OcrResultScreen(
                     Modifier.widthIn(max = PageHarborLayout.readingContentMaxWidth).fillMaxWidth()
                         .padding(horizontal = PageHarborLayout.compactScreenHorizontalPadding),
                 ) {
-                    RmeTextField(
-                        value = query,
-                        onValueChange = { query = it.take(120) },
-                        label = { Text(stringResource(R.string.ocr_find_document)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    PrivateFindField {
+                        RmeTextField(
+                            value = query,
+                            onValueChange = { query = it.take(120) },
+                            label = { Text(stringResource(R.string.ocr_find_document)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     if (query.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val label = when {
                                 active != null -> stringResource(R.string.ocr_match_position, activeMatch + 1, matches.size)
                                 matches.size == OCR_DOCUMENT_MATCH_LIMIT -> stringResource(R.string.ocr_match_limit, matches.size)
                                 else -> androidx.compose.ui.res.pluralStringResource(R.plurals.ocr_find_count, matches.size, matches.size)
+                            }
+                            if (onSearchRedact != null) {
+                                RmeIconButton(onClick = { onSearchRedact(query) }) {
+                                    Icon(androidx.compose.material.icons.Icons.Default.LayersClear, stringResource(R.string.search_redact))
+                                }
                             }
                             Text(
                                 label,
@@ -307,7 +330,12 @@ fun OcrResultScreen(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.widthIn(max = PageHarborLayout.readingContentMaxWidth).fillMaxWidth()
+                    .padding(horizontal = PageHarborLayout.compactScreenHorizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 RmeFilterChip(
                     selected = !showSource,
                     onClick = { showSource = false },
@@ -318,18 +346,11 @@ fun OcrResultScreen(
                     onClick = { focus.clearFocus(); showSource = true },
                     label = { Text(stringResource(R.string.ocr_source_tab)) },
                 )
-                if (showSource && pageCount > 1) {
-                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    RmeIconButton(onClick = { onSelectedPageChange(selectedIndex - 1) }, enabled = selectedIndex > 0) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.ocr_previous_page_action))
-                    }
-                    Text(stringResource(R.string.ocr_page_indicator, selectedIndex + 1, pageCount))
-                    RmeIconButton(onClick = { onSelectedPageChange(selectedIndex + 1) }, enabled = selectedIndex + 1 < pageCount) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.ocr_next_page_action))
-                    }
-                }
             }
             if (showSource) {
+                if (pageCount > 1) {
+                    OcrPageNavigation(selectedIndex, pageCount, onSelectedPageChange)
+                }
                 key(result, selectedIndex) {
                     ScannedDocumentPreview(pageUris.getOrNull(selectedIndex), selectedPageMetadata,
                         selectedIndex + 1, pageCount, pageRotations.getOrNull(selectedIndex) ?: DocumentPageRotation.DEGREES_0,
@@ -348,12 +369,6 @@ fun OcrResultScreen(
                         .verticalScroll(textScroll),
                     verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.large),
                 ) {
-                    OcrSummary(
-                        pageCount = pageCount,
-                        textFoundPageCount = textFoundPageCount,
-                        failedPageCount = result.failedPageCount(),
-                    )
-
                     if (pageCount > 1) {
                         OcrPageNavigation(
                             selectedPageIndex = selectedIndex,
@@ -361,6 +376,12 @@ fun OcrResultScreen(
                             onSelectedPageChange = onSelectedPageChange,
                         )
                     }
+
+                    OcrSummary(
+                        pageCount = pageCount,
+                        textFoundPageCount = textFoundPageCount,
+                        failedPageCount = result.failedPageCount(),
+                    )
 
                     if (selectedPage != null) {
                         if (selectedPage.actualScript != null || onChangeScript != null) {
@@ -435,30 +456,28 @@ private fun OcrPageNavigation(
     pageCount: Int,
     onSelectedPageChange: (Int) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.small)) {
+    Row(
+        modifier = Modifier.widthIn(max = PageHarborLayout.readingContentMaxWidth).fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RmeIconButton(
+            enabled = selectedPageIndex > 0,
+            onClick = { onSelectedPageChange(selectedPageIndex - 1) },
+        ) {
+            Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.ocr_previous_page_action))
+        }
         Text(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             text = stringResource(R.string.ocr_page_indicator, selectedPageIndex + 1, pageCount),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        androidx.compose.foundation.layout.Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.medium),
+        RmeIconButton(
+            enabled = selectedPageIndex < pageCount - 1,
+            onClick = { onSelectedPageChange(selectedPageIndex + 1) },
         ) {
-            RmeSecondaryButton(
-                modifier = Modifier.weight(1f),
-                enabled = selectedPageIndex > 0,
-                onClick = { onSelectedPageChange(selectedPageIndex - 1) },
-            ) { Text(stringResource(R.string.ocr_previous_page_action)) }
-            RmeSecondaryButton(
-                modifier = Modifier.weight(1f),
-                enabled = selectedPageIndex < pageCount - 1,
-                onClick = { onSelectedPageChange(selectedPageIndex + 1) },
-            ) { Text(stringResource(R.string.ocr_next_page_action)) }
+            Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(R.string.ocr_next_page_action))
         }
     }
 }
@@ -557,7 +576,10 @@ internal fun ScannedDocumentPreview(
     val resolver = LocalContext.current.contentResolver
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val target = bitmapDisplaySize(viewport.width, viewport.height)
-    Box(modifier.onSizeChanged { viewport = it }, contentAlignment = Alignment.Center) {
+    Box(
+        modifier.onSizeChanged { viewport = it }.semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
         val state by rememberManagedDocumentPreview(
             requestKey = listOf(pageUri, imageMetadata, rotation, target),
             decode = { if (pageUri == null || target == null) null else decodeOcrDocumentPreview(resolver, pageUri, imageMetadata, target) },
@@ -569,7 +591,7 @@ internal fun ScannedDocumentPreview(
             ManagedDocumentPreviewState.Unavailable -> Text(stringResource(R.string.ocr_preview_unavailable))
             is ManagedDocumentPreviewState.Ready -> ZoomableDocumentPreview(
                 bitmap = preview.owner.bitmap.asImageBitmap(), resetKey = pageUri to rotation,
-                description = description, modifier = Modifier.fillMaxSize(), fitPortraitWidth = true,
+                description = description, exposeDescription = false, modifier = Modifier.fillMaxSize(), fitPortraitWidth = true,
                 passage = passage, position = position,
             )
         }

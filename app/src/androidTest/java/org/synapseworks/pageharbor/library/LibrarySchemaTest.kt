@@ -35,7 +35,7 @@ class LibrarySchemaTest {
         try {
             database.openHelper.readableDatabase.query("PRAGMA user_version").use { cursor ->
                 cursor.moveToFirst()
-                assertEquals(10, cursor.getInt(0))
+                assertEquals(12, cursor.getInt(0))
             }
             database.openHelper.readableDatabase.query(
                 "SELECT count(*) FROM library_document_search_v3",
@@ -191,7 +191,7 @@ class LibrarySchemaTest {
         }
 
         val room = Room.databaseBuilder(context, LibraryDatabase::class.java, MIGRATION_DATABASE_NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10, org.synapseworks.pageharbor.library.paperwork.MIGRATION_10_11, org.synapseworks.pageharbor.reminder.document.MIGRATION_11_12)
             .allowMainThreadQueries()
             .build()
         try {
@@ -332,13 +332,13 @@ class LibrarySchemaTest {
             context,
             LibraryDatabase::class.java,
             MIGRATION_DATABASE_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10)
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10, org.synapseworks.pageharbor.library.paperwork.MIGRATION_10_11, org.synapseworks.pageharbor.reminder.document.MIGRATION_11_12)
             .allowMainThreadQueries()
             .build()
         try {
             reopened.openHelper.readableDatabase.query("PRAGMA user_version").use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals(10, cursor.getInt(0))
+                assertEquals(12, cursor.getInt(0))
             }
             reopened.openHelper.readableDatabase.query(
                 "SELECT COUNT(*) FROM library_documents WHERE document_id='document-1'",
@@ -385,7 +385,7 @@ class LibrarySchemaTest {
         }
 
         fun openV4() = Room.databaseBuilder(context, LibraryDatabase::class.java, name)
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10, org.synapseworks.pageharbor.library.paperwork.MIGRATION_10_11, org.synapseworks.pageharbor.reminder.document.MIGRATION_11_12)
             .allowMainThreadQueries()
             .build()
 
@@ -558,7 +558,7 @@ class LibrarySchemaTest {
             val room = reopened
             room.openHelper.readableDatabase.query("PRAGMA user_version").use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals(10, cursor.getInt(0))
+                assertEquals(12, cursor.getInt(0))
             }
             room.openHelper.readableDatabase.query(
                 "SELECT COUNT(*) FROM library_documents",
@@ -652,7 +652,7 @@ class LibrarySchemaTest {
         }
 
         val migrated = Room.databaseBuilder(context, LibraryDatabase::class.java, name)
-            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10)
+            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, org.synapseworks.pageharbor.library.organization.MIGRATION_8_9, org.synapseworks.pageharbor.library.recycle.MIGRATION_9_10, org.synapseworks.pageharbor.library.paperwork.MIGRATION_10_11, org.synapseworks.pageharbor.reminder.document.MIGRATION_11_12)
             .allowMainThreadQueries()
             .build()
         try {

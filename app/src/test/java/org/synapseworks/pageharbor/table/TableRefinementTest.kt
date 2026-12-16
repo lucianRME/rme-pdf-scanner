@@ -16,6 +16,16 @@ class TableRefinementTest {
         val cell=result.grid.rows[0][0];assertFalse(cell.corrected);assertTrue(cell.uncertain);assertEquals(2,cell.readings.size);assertTrue(TableConcern.REREAD in result.concerns)
         assertEquals(original.grid.rows[0][0].id,cell.id);assertFalse(cell.toString().contains("BLUE"));assertFalse(cell.readings[0].toString().contains("BLUE"))
     }
+    @Test fun agreeingRereadsCannotIntroduceDigitsIntoAnAlphabeticWord() {
+        val original = raw(listOf("TOOL BOX"))
+        val result = TableRefinement.apply(original, 1000, 2000) { _, _, _ -> "TOOL B0X" }
+        val cell = result.grid.rows.single().single()
+        assertEquals("TOOL BOX", cell.value)
+        assertEquals(listOf("TOOL B0X", "TOOL B0X"), cell.readings.map { it.text })
+        assertTrue(cell.uncertain)
+        assertTrue(TableConcern.REREAD in result.concerns)
+        assertEquals(original.units, result.units)
+    }
     @Test fun conflictingAndMissingReadingsKeepRawAndExposeEachValidAlternative(){
         val original=raw();val result=TableRefinement.apply(original,1000,2000){_,_,h->if(h==48)"BLUE BOOK"else"BLUE B00K"}
         assertEquals(original.grid.values(),result.grid.values());assertEquals(listOf("BLUE BOOK","BLUE B00K"),result.grid.rows[0][0].readings.map{it.text})

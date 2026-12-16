@@ -221,6 +221,7 @@ internal class SecureRedactedPdfEngine(
                         )
                         val sanitizedFile = File(workingDirectory, "sanitized-page-$index.jpg")
                         var rasterResult: RedactionRasterResult? = null
+                        var sanitizedDimensions: Pair<Int, Int>? = null
                         val rasterStarted = SystemClock.elapsedRealtime()
                         val writeResult = try {
                             writeSizedJpegToDestination(
@@ -228,7 +229,7 @@ internal class SecureRedactedPdfEngine(
                                 destination = FileOutputStream(sanitizedFile),
                                 filter = page.filter,
                                 adjustments = page.adjustments,
-            annotations = page.annotations,
+                                annotations = page.annotations,
                                 rotation = page.rotation,
                                 imageMetadata = page.imageMetadata,
                                 encoding = SizedJpegEncoding(
@@ -238,6 +239,9 @@ internal class SecureRedactedPdfEngine(
                                 ),
                                 isCancellationRequested = { !operationContext.isActive },
                                 pixelSanitizer = { bitmap ->
+                                    // The bounded writer may sample a large original. Bind the PDF and
+                                    // its independent verifier to the exact bitmap receiving the masks.
+                                    sanitizedDimensions = bitmap.width to bitmap.height
                                     RedactionRasterizer.applyOpaqueBlack(
                                         bitmap = bitmap,
                                         regions = page.regions,
@@ -271,9 +275,10 @@ internal class SecureRedactedPdfEngine(
                                 SecureRedactedPdfFailure.RASTERIZATION_FAILED,
                             )
                         }
+                        val raster = sanitizedDimensions
                         val expectedRegions = page.regions.size
                         if (
-                            (rasterResult as? RedactionRasterResult.Success)?.appliedRegions !=
+                            raster == null || (rasterResult as? RedactionRasterResult.Success)?.appliedRegions !=
                             expectedRegions || !sanitizedFile.isFile || sanitizedFile.length() <= 0L
                         ) {
                             return@withContext failed(
@@ -303,7 +308,8 @@ internal class SecureRedactedPdfEngine(
                             // such geometry matches an EXIF-normalized export. An absent orientation
                             // tag is represented as either UNDEFINED or NORMAL and applies no transform.
                             geometryMatchesEffectiveSource = page.ocrProvenance?.let { provenance ->
-                                provenance.recognizedSourceSha256 == page.expectedSourceSha256 &&
+                                raster == effectiveDimensions &&
+                                    provenance.recognizedSourceSha256 == page.expectedSourceSha256 &&
                                     provenance.effectiveWidthPx == effectiveDimensions.first &&
                                     provenance.effectiveHeightPx == effectiveDimensions.second &&
                                     provenance.rotation == page.rotation &&
@@ -313,8 +319,8 @@ internal class SecureRedactedPdfEngine(
                                     } == true &&
                                 exifOrientationIsIdentity(exifOrientation)
                             } == true,
-                            rasterWidthPx = effectiveDimensions.first,
-                            rasterHeightPx = effectiveDimensions.second,
+                            rasterWidthPx = raster.first,
+                            rasterHeightPx = raster.second,
                         )
                         val safeOcr = when (textResult) {
                             is RedactionTextResult.Preserved -> textResult.page
@@ -335,8 +341,8 @@ internal class SecureRedactedPdfEngine(
                         )
                         verificationPages += SecureRedactedPdfVerificationPage(
                             pageId = page.pageId,
-                            width = effectiveDimensions.first,
-                            height = effectiveDimensions.second,
+                            width = raster.first,
+                            height = raster.second,
                             regions = page.regions,
                             rotation = page.rotation,
                             safeOcr = safeOcr,
@@ -367,6 +373,7 @@ internal class SecureRedactedPdfEngine(
                             },
                             outputFile = outputFile,
                             scratchDirectory = workingDirectory,
+                            includeReadingTags = false,
                         ),
                     )
                     val generation = generated as? SearchablePdfGenerationResult.Success
@@ -533,7 +540,7 @@ internal fun deleteStaleSecureRedactedPdfs(
     }
 }
 
-private fun effectiveDimensions(
+internal fun effectiveDimensions(
     bounds: Pair<Int, Int>,
     exifOrientation: Int,
     rotation: DocumentPageRotation,

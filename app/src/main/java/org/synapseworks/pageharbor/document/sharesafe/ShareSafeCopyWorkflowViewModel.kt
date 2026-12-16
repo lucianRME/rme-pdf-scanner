@@ -104,7 +104,32 @@ class ShareSafeCopyWorkflowViewModel(
         savedStateHandle[ACTIVE_KEY] = state != ShareSafeCopyWorkflowState.Hidden
     }
 
-    internal fun open(input: ShareSafeDocumentInput?) {
+    internal var search by mutableStateOf<RedactionSearch?>(null)
+        private set
+    private var currentDocument: () -> Boolean = { true }
+
+    internal fun checkDocument(): Boolean {
+        if (currentDocument()) return true
+        close()
+        return false
+    }
+
+    internal fun startSearch(query: String = "") {
+        if (!checkDocument() || search != null) return
+        val input = documentInput ?: return
+        if (state is ShareSafeCopyWorkflowState.ChooseRecipe) selectRecipe(ShareSafeRecipe.ARCHIVE_DOCUMENT)
+        val current = state as? ShareSafeCopyWorkflowState.Configure ?: return
+        if (current.step != ShareSafeConfigureStep.REDACT) return
+        // Search produces an image-only copy. Do not silently add preset watermarks.
+        updateOutputSetting { it.copy(watermark = ShareSafeWatermarkConfig(), targetSize = ShareSafeTargetSizeConfig()) }
+        search = RedactionSearch(input, viewModelScope, ::invalidateGeneration).also { it.start(query) }
+    }
+
+    internal fun open(input: ShareSafeDocumentInput?, current: () -> Boolean = { true }) {
+        search?.close()
+        search = null
+        currentDocument = current
+        lastConfiguration = null
         clearOwnedResult()
         generation++
         documentInput = input?.copy(sourceGeneration = generation)
@@ -271,7 +296,10 @@ class ShareSafeCopyWorkflowViewModel(
 
     fun prepare() {
         val current = state as? ShareSafeCopyWorkflowState.Configure ?: return
-        if (!current.watermark.isValid) return
+        if (!current.watermark.isValid || !checkDocument()) return
+        val candidate = search?.let { editor ->
+            editor.confirmedInput(documentInput ?: return) ?: return
+        } ?: documentInput
         lastConfiguration = current
         val operation = generation
         preparationJob?.cancel()
@@ -285,7 +313,7 @@ class ShareSafeCopyWorkflowViewModel(
             try {
                 val result = when (current.sourceKind) {
                     ShareSafeSourceKind.DOCUMENT -> {
-                        val input = documentInput
+                        val input = candidate
                             ?: return@launch fail(ShareSafeFailure.INVALID_SOURCE, false)
                         engine.prepareDocument(
                             input = input,
@@ -309,7 +337,7 @@ class ShareSafeCopyWorkflowViewModel(
                         )
                     }
                 }
-                if (generation != operation) {
+                if (generation != operation || !checkDocument()) {
                     if (result is ShareSafePrepareResult.Success) engine.discard(result.prepared)
                     return@launch
                 }
@@ -337,12 +365,14 @@ class ShareSafeCopyWorkflowViewModel(
     }
 
     fun markSavePickerOpen(): Boolean {
+        if (!checkDocument()) return false
         val current = state as? ShareSafeCopyWorkflowState.Prepared ?: return false
         state = current.copy(saveStatus = ShareSafeSaveStatus.ChoosingDestination)
         return true
     }
 
     fun onSaveDestination(uri: Uri?) {
+        if (!checkDocument()) return
         val current = state as? ShareSafeCopyWorkflowState.Prepared ?: return
         if (uri == null) {
             state = current.copy(saveStatus = ShareSafeSaveStatus.Idle)
@@ -366,8 +396,11 @@ class ShareSafeCopyWorkflowViewModel(
     }
 
     internal suspend fun verifiedShareUri(): Uri? {
+        if (!checkDocument()) return null
         val current = state as? ShareSafeCopyWorkflowState.Prepared ?: return null
-        return shareSafeShareUri(getApplication(), current.prepared, generation)
+        val operation = generation
+        val uri = shareSafeShareUri(getApplication(), current.prepared, operation)
+        return uri?.takeIf { operation == generation && checkDocument() && state === current }
     }
 
     internal fun generationForTest(): Long = generation
@@ -389,6 +422,15 @@ class ShareSafeCopyWorkflowViewModel(
     }
 
     fun back() {
+        val editor = search
+        if (editor != null && state is ShareSafeCopyWorkflowState.Configure) {
+            when {
+                editor.progress != null -> editor.cancelRecognition()
+                editor.reviewing -> editor.review(false)
+                else -> close()
+            }
+            return
+        }
         when (val current = state) {
             ShareSafeCopyWorkflowState.Hidden -> Unit
             is ShareSafeCopyWorkflowState.ChooseRecipe -> close()
@@ -430,6 +472,9 @@ class ShareSafeCopyWorkflowViewModel(
     }
 
     fun close() {
+        search?.close()
+        search = null
+        currentDocument = { true }
         generation++
         preparationJob?.cancel()
         saveJob?.cancel()
@@ -443,6 +488,7 @@ class ShareSafeCopyWorkflowViewModel(
     }
 
     override fun onCleared() {
+        search?.close()
         generation++
         clearOwnedResult()
         cardArtifact?.ownedDirectory?.deleteRecursively()

@@ -68,6 +68,61 @@ class SecureRedactedPdfEngineInstrumentedTest {
     }
 
     @Test
+    fun sampledPhonePhotoUsesTheMaskedRasterForVerificationAndOmitsFullSizeOcr() = runBlocking {
+        val width = 4096
+        val height = 3072
+        val file = File(testRoot, "large.jpg")
+        val photo = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+        try {
+            photo.eraseColor(Color.WHITE)
+            file.outputStream().use { assertTrue(photo.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+        } finally {
+            photo.recycle()
+        }
+        val digest = requireNotNull(secureRedactionSha256(file::inputStream))
+        val engine = SecureRedactedPdfEngine(context)
+        for (rotation in listOf(DocumentPageRotation.DEGREES_0, DocumentPageRotation.DEGREES_90)) {
+            val (w, h) = if (rotation == DocumentPageRotation.DEGREES_0) width to height else height to width
+            val page = SecureRedactedPdfPage(
+                pageId = PAGE_ID,
+                openSource = file::inputStream,
+                imageMetadata = DocumentImageMetadata(file.length(), width, height),
+                expectedSourceSha256 = digest,
+                regions = listOf(region()),
+                rotation = rotation,
+                effectiveOcr = OcrPageResult(
+                    pageIndex = 0,
+                    text = SAFE_TEXT,
+                    layout = OcrPageLayout(
+                        imageWidthPx = w,
+                        imageHeightPx = h,
+                        lines = listOf(OcrTextLine(SAFE_TEXT, OcrTextBounds(80f, 1800f, 300f, 1850f))),
+                    ),
+                ),
+                ocrProvenance = SecureRedactedOcrProvenance(digest, w, h, rotation),
+            )
+            val result = engine.prepare(SecureRedactedPdfRequest(listOf(page)))
+            assertTrue(result is SecureRedactedPdfResult.Success)
+            val prepared = (result as SecureRedactedPdfResult.Success).prepared
+            try {
+                assertTrue(prepared.securelyVerified && prepared.sourceHashesVerified)
+                assertEquals(0, prepared.textLayerPageCount)
+                assertEquals(1, prepared.omittedUnsafeTextPageCount)
+                PDDocument.load(prepared.file).use { pdf ->
+                    val resources = pdf.getPage(0).resources
+                    val image = resources.getXObject(resources.xObjectNames.single()) as PDImageXObject
+                    assertEquals(w / 2, image.width)
+                    assertEquals(h / 2, image.height)
+                    assertTrue(PDFTextStripper().getText(pdf).isBlank())
+                }
+            } finally {
+                engine.discard(prepared)
+            }
+            assertEquals(digest, secureRedactionSha256(file::inputStream))
+        }
+    }
+
+    @Test
     fun rebuildsFromSanitizedRasterAndRemovesIntersectingSearchableText() = runBlocking {
         val source = File(testRoot, "synthetic-source.jpg")
         writeFixture(source)

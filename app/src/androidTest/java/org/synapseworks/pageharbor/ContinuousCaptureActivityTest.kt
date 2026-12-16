@@ -46,7 +46,7 @@ class ContinuousCaptureActivityTest {
         node.assertIsDisplayed().performClick()
     }
     private fun openDocumentFromPreview() {
-        compose.onNodeWithContentDescription("Add").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document-add").assertIsDisplayed().performClick()
         compose.onNodeWithText("Scan pages").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(CaptureMode.DOCUMENT, model().state!!.mode)
     }

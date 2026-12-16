@@ -97,16 +97,20 @@ class M02WindowInsetsInstrumentedTest {
         val bottom = insetPixels(24)
         deliverInsets(leftCutout = cutout, rightCutout = cutout, bottom = bottom)
 
-        listOf("Add", "Edit", "OCR", "Share", "More").forEach { action ->
-            val node = compose.onNodeWithContentDescription(action).assertIsDisplayed()
+        listOf("document-add", "document-edit", "document-ocr", "document-share-pdf",
+            "document-save-library", "document-export-pdf", "document-more", "document-rotate").forEach { action ->
+            val node = compose.onNodeWithTag(action).assertIsDisplayed()
             assertHorizontallySafe(node.fetchSemanticsNode().boundsInRoot, cutout)
             assertAboveBottom(node.fetchSemanticsNode().boundsInRoot, bottom)
         }
 
-        compose.onNodeWithContentDescription("Edit").performClick()
-        // Insets are delivered again after the edit panel subscribes to WindowInsets.
-        deliverInsets(leftCutout = cutout, rightCutout = cutout, bottom = bottom)
+        compose.onNodeWithTag("document-edit").performClick()
+        // The Material sheet has its own window. Exercise the host's cutouts
+        // and a tall status bar after the sheet has subscribed to insets.
+        val top = insetPixels(64)
+        deliverInsets(leftCutout = cutout, rightCutout = cutout, top = top, bottom = bottom)
         val done = compose.onNodeWithText("Done").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("The expanded sheet must clear the status bar", done.top >= top - 2f)
         assertHorizontallySafe(done, cutout)
         assertAboveBottom(done, bottom)
     }
@@ -123,9 +127,9 @@ class M02WindowInsetsInstrumentedTest {
         val firstBottom = insetPixels(16)
         val secondBottom = insetPixels(48)
         deliverInsets(bottom = firstBottom)
-        val before = compose.onNodeWithContentDescription("Add").fetchSemanticsNode().boundsInRoot
+        val before = compose.onNodeWithTag("document-add").fetchSemanticsNode().boundsInRoot
         deliverInsets(bottom = secondBottom)
-        val after = compose.onNodeWithContentDescription("Add").fetchSemanticsNode().boundsInRoot
+        val after = compose.onNodeWithTag("document-add").fetchSemanticsNode().boundsInRoot
 
         assertEquals(
             "A navigation inset increase must move the action by that amount exactly once",

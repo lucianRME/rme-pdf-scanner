@@ -114,6 +114,7 @@ internal fun GuidedCardCapture(
                     Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium) }
                 item { Text(stringResource(if (front) R.string.id_front_hint else R.string.id_back_hint), style = MaterialTheme.typography.bodyMedium) }
                 if (slot is CardCopySideState.Failed) item { Text(stringResource(R.string.id_failed_capture), color = MaterialTheme.colorScheme.error) }
+                if (!allowed) item { org.synapseworks.pageharbor.ui.home.CameraPermissionSettings() }
                 item { RmeTextButton({ chooseImage(side) }, enabled = !busy, modifier = Modifier.testTag("id-image")) { Text(stringResource(R.string.id_choose_image)) } }
                 item { RmeTextButton(close, Modifier.testTag("id-close")) { Text(stringResource(R.string.card_copy_close)) } }
             }

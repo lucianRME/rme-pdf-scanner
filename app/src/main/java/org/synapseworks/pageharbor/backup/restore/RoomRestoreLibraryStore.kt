@@ -225,6 +225,12 @@ internal class RoomRestoreLibraryStore(
             dao.beginStreamingPendingRestoreDocument(pending)
             dao.rememberArchiveOrigin(org.synapseworks.pageharbor.library.recycle.DocumentArchiveOrigin(document.targetDocumentId,source.document.documentId))
             dao.stageOrganizationAssignments(operationId, document.targetDocumentId, source.document.tagIds)
+            // Both archived endpoints list each other. Only a partner prepared in this restore
+            // can be linked; rolling back either pending document cascades to the link.
+            for (id in source.document.relatedIds) {
+                val partner = dao.pendingPaperworkTarget(operationId, id) ?: continue
+                dao.insertPaperworkLink(org.synapseworks.pageharbor.library.paperwork.PaperworkLink.between(document.targetDocumentId, partner))
+            }
             var afterPosition = -1
             var pageCount = 0
             var pageWithAnyStateCount = 0

@@ -45,7 +45,7 @@ internal fun ocrMatchRanges(text: String, query: String): List<IntRange> {
     }
 }
 
-internal const val OCR_DOCUMENT_MATCH_LIMIT = 1000
+internal const val OCR_DOCUMENT_MATCH_LIMIT = org.synapseworks.pageharbor.ocr.OCR_DOCUMENT_MATCH_LIMIT
 
 internal data class OcrDocumentMatch(val page: Int, val block: Int, val range: IntRange)
 

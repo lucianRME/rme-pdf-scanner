@@ -87,6 +87,38 @@ class PortableBackupRestoreInstrumentedTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
+    fun macSavedHandoffRestoresEditablePage() = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val root = File(context.filesDir, "document-library/handoff-$id")
+        val work = File(context.cacheDir, "handoff-$id")
+        val target = LibraryRig.create(context, root, "handoff-$id.db")
+        try {
+            check(work.mkdirs())
+            val backup = File(work, "editable.zip")
+            val assets = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context.assets
+            assets.open("m41/mac-saved.zip").use { input -> backup.outputStream().use(input::copyTo) }
+            val ref = RestoreSafReference("mac-export")
+            val coordinator = restoreCoordinator(target, FileRestoreSafAccess(ref, backup), work, 4100)
+            val prepared = (coordinator.prepare(ref, null) as RestoreCoordinatorPrepareResult.Ready).prepared
+            assertEquals(1, prepared.preview.documentCount)
+            assertEquals(0, prepared.preview.folderCount)
+            val result = coordinator.restore(prepared, RestoreMergePolicy.MERGE_IMPORT_ANYWAY) as RestoreResult.Completed
+            assertEquals(1, result.importedDocumentCount)
+            val document = target.dao.activeDocumentsPage(-1, 2).single()
+            assertEquals("M41 selected", document.title)
+            val page = target.dao.pages(document.documentId).single()
+            assertEquals(90, page.rotationDegrees)
+            val bytes = requireNotNull(target.fileStore.resolve(page.relativePath)).readBytes()
+            val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            assertEquals("88db18e0ccda3053738cbd00e61ed4a73175639f65fe84fef0863f72665a3213", sha)
+            assertTrue(result.stagingCleanupSucceeded)
+        } finally {
+            target.close()
+            work.deleteRecursively()
+        }
+    }
+
+    @Test
     fun plainAndEncryptedBackupsRestoreEquivalentRealRoomLibraries() = runBlocking {
         val runId = UUID.randomUUID().toString()
         val testRoot = File(context.filesDir, "document-library/portable-round-trip-$runId")
@@ -104,6 +136,7 @@ class PortableBackupRestoreInstrumentedTest {
 
         try {
             seedSourceLibrary(source)
+            source.dao.insertPaperworkLink(org.synapseworks.pageharbor.library.paperwork.PaperworkLink.between(SHORT_DOCUMENT_ID,LONG_DOCUMENT_ID))
             val expected = logicalSnapshot(source)
 
             val backupResult = LibraryBackupEngine(
@@ -122,6 +155,7 @@ class PortableBackupRestoreInstrumentedTest {
             )
             val artifact = (backupResult as LibraryBackupCreationResult.Verified).artifact
             try {
+                assertTrue(org.synapseworks.pageharbor.backup.format.PAPERWORK_LINKS_FEATURE in artifact.manifest.requiredFeatures)
                 assertEquals(2, artifact.manifest.summary.documentCount)
                 assertEquals(28, artifact.manifest.summary.pageCount)
                 assertEquals(2, artifact.manifest.summary.folderCount)
@@ -182,6 +216,11 @@ class PortableBackupRestoreInstrumentedTest {
                     workRoot = File(workRoot, "encrypted-restore"),
                     idSeed = 500,
                 )
+                for (rig in listOf(plain, encrypted)) {
+                    val restored = rig.dao.activeBackupDocumentsPage(-1, 10, null).map { it.document.documentId }
+                    assertEquals(2, restored.size)
+                    assertEquals(restored.last(), rig.dao.paperworkPartners(restored.first()).single().id)
+                }
             } finally {
                 artifact.close()
             }

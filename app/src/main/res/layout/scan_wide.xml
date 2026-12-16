@@ -1,0 +1,36 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:background="@drawable/scan_background">
+
+    <ImageButton
+        android:id="@+id/widget_document"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/scan_touch"
+        android:contentDescription="@string/shortcut_document"
+        android:scaleType="centerInside"
+        android:src="@drawable/quick_document" />
+
+    <ImageButton
+        android:id="@+id/widget_receipt"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/scan_touch"
+        android:contentDescription="@string/shortcut_receipt"
+        android:scaleType="centerInside"
+        android:src="@drawable/quick_receipt" />
+
+    <ImageButton
+        android:id="@+id/widget_card"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/scan_touch"
+        android:contentDescription="@string/shortcut_card"
+        android:scaleType="centerInside"
+        android:src="@drawable/quick_card" />
+</LinearLayout>

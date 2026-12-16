@@ -40,6 +40,7 @@ internal class RoomLibraryBackupSnapshotSource(
         requireNotNull(fileStore.root.parentFile),
         PRIVATE_BACKUP_SPOOL_DIRECTORY,
     ),
+    private val onlyDocument: String? = null,
 ) : LibraryBackupSnapshotSource {
     init {
         recoverStaleBackupSpools(spoolParent)
@@ -63,7 +64,7 @@ internal class RoomLibraryBackupSnapshotSource(
         val startingRevision = dao.metadata()?.libraryRevision ?: 0L
         val spoolRoot = createPrivateSpoolDirectory(spoolParent)
         val builder = try {
-            val tags = dao.organizationTags()
+            val tags = if (onlyDocument == null) dao.organizationTags() else dao.tagsForHandoff(onlyDocument)
             require(tags.size <= 256)
             LibraryBackupSpoolBuilder(spoolRoot, limits, tags.map {
                 org.synapseworks.pageharbor.backup.format.BackupTagRecord(it.tagId, it.name)
@@ -74,7 +75,7 @@ internal class RoomLibraryBackupSnapshotSource(
             }
         }
         try {
-            spoolFolders(builder)
+            if (onlyDocument == null) spoolFolders(builder)
             spoolDocuments(builder)
             spoolPages(builder)
             spoolOcrArtifacts(builder)
@@ -130,10 +131,12 @@ internal class RoomLibraryBackupSnapshotSource(
         var afterRowId = -1L
         while (true) {
             currentCoroutineContext().ensureActive()
-            val page = dao.activeBackupDocumentsPage(afterRowId, DATABASE_PAGE_SIZE)
+            val page = dao.activeBackupDocumentsPage(afterRowId, DATABASE_PAGE_SIZE, onlyDocument)
             if (page.isEmpty()) break
-            val assignments=dao.backupDocumentTagsPage(afterRowId,page.last().document.rowId)
+            val assignments = dao.backupDocumentTagsPage(afterRowId, page.last().document.rowId, onlyDocument)
             require(assignments.size<=DATABASE_PAGE_SIZE*32)
+            val links = if (onlyDocument == null) dao.paperworkBackupRows(afterRowId, page.last().document.rowId)
+                .groupBy({ it.id }, { it.otherId }) else emptyMap()
             val tagsByDocument=assignments.groupBy{it.documentId}
             require(tagsByDocument.values.all{it.size<=32})
             page.forEach { row ->
@@ -145,7 +148,8 @@ internal class RoomLibraryBackupSnapshotSource(
                     )
                 }
                 builder.appendDocument(
-                    row.document.toBackupRecord(row.actualPageCount, row.actualSourceAssetCount, tagsByDocument[row.document.documentId].orEmpty().map{it.tagId}),
+                    row.document.toBackupRecord(row.actualPageCount, row.actualSourceAssetCount, tagsByDocument[row.document.documentId].orEmpty().map{it.tagId})
+                        .copy(relatedIds = links[row.document.documentId].orEmpty().sorted()),
                 )
                 builder.appendOcrDocumentState(
                     BackupOcrDocumentStateRecord(
@@ -169,6 +173,7 @@ internal class RoomLibraryBackupSnapshotSource(
                 afterDocumentRowId = afterDocumentRowId,
                 afterPagePosition = afterPagePosition,
                 limit = OCR_DATABASE_PAGE_SIZE,
+                onlyDocument = onlyDocument,
             )
             if (rows.isEmpty()) break
             rows.forEach { row ->
@@ -201,6 +206,7 @@ internal class RoomLibraryBackupSnapshotSource(
                 afterPagePosition,
                 afterArtifactRevision,
                 OCR_ROW_PAGE_SIZE,
+                onlyDocument = onlyDocument,
             )
             if (page.isEmpty()) break
             page.forEach { row ->
@@ -228,6 +234,7 @@ internal class RoomLibraryBackupSnapshotSource(
                 afterArtifactRevision,
                 afterLineOrdinal,
                 OCR_ROW_PAGE_SIZE,
+                onlyDocument = onlyDocument,
             )
             if (page.isEmpty()) break
             page.forEach { row ->
@@ -244,7 +251,7 @@ internal class RoomLibraryBackupSnapshotSource(
     }
 
     private suspend fun spoolOcrCorrections(builder: LibraryBackupSpoolBuilder) {
-        val lines = CorrectionLinePager(dao)
+        val lines = CorrectionLinePager(dao, onlyDocument)
         var afterDocumentRowId = -1L
         var afterPagePosition = -1
         while (true) {
@@ -253,6 +260,7 @@ internal class RoomLibraryBackupSnapshotSource(
                 afterDocumentRowId,
                 afterPagePosition,
                 OCR_ROW_PAGE_SIZE,
+                onlyDocument = onlyDocument,
             )
             if (page.isEmpty()) break
             page.forEach { row ->
@@ -308,7 +316,7 @@ internal class RoomLibraryBackupSnapshotSource(
         var afterAssetId = ""
         while (true) {
             currentCoroutineContext().ensureActive()
-            val page = dao.activeBackupSourceAssetsPage(afterAssetId, DATABASE_PAGE_SIZE)
+            val page = dao.activeBackupSourceAssetsPage(afterAssetId, DATABASE_PAGE_SIZE, onlyDocument)
             if (page.isEmpty()) break
             page.forEach { source ->
                 currentCoroutineContext().ensureActive()
@@ -406,7 +414,7 @@ internal class RoomLibraryBackupSnapshotSource(
         assignedTags: List<String>,
     ): BackupDocumentRecord = BackupDocumentRecord(
         documentId = documentId,
-        folderId = folderId,
+        folderId = if (onlyDocument == null) folderId else null,
         title = title,
         createdAtEpochMillis = createdAtMillis,
         modifiedAtEpochMillis = modifiedAtMillis,
@@ -565,6 +573,7 @@ internal class RoomLibraryBackupSnapshotSource(
 
     private class CorrectionLinePager(
         private val dao: LibraryDao,
+        private val onlyDocument: String?,
     ) {
         private var page: List<LibraryBackupOcrCorrectionLineRow> = emptyList()
         private var index = 0
@@ -590,6 +599,7 @@ internal class RoomLibraryBackupSnapshotSource(
                 afterArtifactRevision,
                 afterLineOrdinal,
                 OCR_ROW_PAGE_SIZE,
+                onlyDocument = onlyDocument,
             )
             index = 0
             if (page.isEmpty()) {

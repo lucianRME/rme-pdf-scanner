@@ -30,7 +30,15 @@ internal object TableRefinement {
             val candidate=readings.firstOrNull()?.text
             val before=words(cell.value);val after=candidate?.let(::words)
             val agree=readings.size==heights.size&&readings.map{it.text}.distinct().size==1&&after!=null&&after.size==before.size&&
-                before.indices.all{i->!numeric.matches(before[i])||before[i]==after[i]}
+                before.indices.all { i ->
+                    // Keep a purely alphabetic source word when both crops introduce
+                    // a digit. The readings still remain visible for manual review.
+                    when {
+                        numeric.matches(before[i]) -> before[i] == after[i]
+                        before[i].all(Char::isLetter) -> after[i].none(Char::isDigit)
+                        else -> true
+                    }
+                }
             val differs=readings.any{it.text!=cell.value};conflict=conflict||differs
             cell.copy(value=if(agree)candidate!! else cell.value,readings=readings,uncertain=cell.uncertain||differs)
         }})

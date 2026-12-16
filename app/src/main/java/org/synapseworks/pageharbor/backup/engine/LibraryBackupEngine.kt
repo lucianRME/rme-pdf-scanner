@@ -156,7 +156,7 @@ class LibraryBackupEngine(
         return BackupManifest(
             formatVersion = RME_BACKUP_FORMAT_VERSION,
             minimumReaderVersion = RME_BACKUP_READER_VERSION,
-            requiredFeatures = emptyList(),
+            requiredFeatures = if (stats.hasPaperworkLinks) listOf(org.synapseworks.pageharbor.backup.format.PAPERWORK_LINKS_FEATURE) else emptyList(),
             backupId = backupId,
             createdAtEpochMillis = createdAtEpochMillis,
             producer = producer,
