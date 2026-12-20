@@ -19,6 +19,15 @@ A project name appears three times in this sample scan. Offline OCR finds all th
 
 If RME helps you, [☆ star the repository](https://github.com/lucianRME/rme-pdf-scanner) or [pick a good first issue](https://github.com/lucianRME/rme-pdf-scanner/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22).
 
+<a href="https://alternativeto.net/software/rme-pdf-scanner/about/?utm_source=badge&amp;utm_medium=referral">
+  <img
+    src="https://alternativeto.net/static/badges/badge-compact-light.svg"
+    alt="RME PDF Scanner on AlternativeTo"
+    width="147"
+    height="50"
+  />
+</a>
+
 ## More in [1.9.0](docs/releases/v1.9.0.md)
 
 - **Resume a scan.** Turn on **More → Recover unfinished scans** to keep the last completed draft on this device.
@@ -104,15 +113,6 @@ The debug APK is written to `app/build/outputs/apk/debug/`. Release signing cred
   <a href="https://sourceforge.net/projects/rme-pdf-scanner/"><img src="assets/awards/sourceforge-rising-star.svg" alt="SourceForge Rising Star Award 2026 awarded to RME: Private PDF Scanner" width="112" height="112"></a><br>
   <sub>SourceForge Rising Star Award · November 2026</sub>
 </p>
-
-<a href="https://alternativeto.net/software/rme-pdf-scanner/about/?utm_source=badge&amp;utm_medium=referral">
-  <img
-    src="https://alternativeto.net/static/badges/badge-compact-light.svg"
-    alt="RME PDF Scanner on AlternativeTo"
-    width="171"
-    height="58"
-  />
-</a>
 
 ## Contributing and support
 
