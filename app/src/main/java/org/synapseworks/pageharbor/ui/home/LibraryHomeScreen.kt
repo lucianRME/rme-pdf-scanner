@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.document.PdfQuality
 import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
@@ -388,7 +389,7 @@ fun LibraryHomeScreen(
             },
             onClick = { if (canStartScan) onManualScan() },
         ) {
-            val label = stringResource(R.string.scan_action)
+            val label = stringResource(PrivacyR.string.scan_action)
             if (showScanLabel) {
                 Row(
                     Modifier.padding(horizontal = if (showButtonIcons) 24.dp else 12.dp, vertical = 8.dp),
@@ -438,8 +439,7 @@ fun LibraryHomeScreen(
                                     Icon(Icons.Default.UploadFile, contentDescription = null)
                                     Spacer(Modifier.size(PageHarborSpacing.small))
                                 }
-                                Text(stringResource(if (hasActiveSession) R.string.editor_add_files
-                                    else R.string.home_import_action))
+                                Text(stringResource(R.string.home_import_action))
                             }
                         }
                         scanAction()
@@ -1401,7 +1401,7 @@ private fun ToolDocumentPickerSheet(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.small)) {
                             RmePrimaryButton(onClick = onScan) {
-                                Text(stringResource(R.string.scan_action))
+                                Text(stringResource(PrivacyR.string.scan_action))
                             }
                             RmeSecondaryButton(onClick = onImport) {
                                 Text(stringResource(R.string.tools_import_title))
@@ -1691,9 +1691,9 @@ private fun ToolsDestination(
             key = "automatic-scan",
             group = ToolGroup.CAPTURE,
             icon = Icons.Default.CameraAlt,
-            label = stringResource(R.string.google_auto_scan),
-            availabilityText = stringResource(R.string.google_scan_controls),
-            accessibilityLabel = stringResource(R.string.google_scan_accessibility, stringResource(R.string.google_auto_scan), stringResource(R.string.google_scan_controls)),
+            label = stringResource(PrivacyR.string.google_auto_scan),
+            availabilityText = stringResource(PrivacyR.string.google_scan_controls),
+            accessibilityLabel = stringResource(R.string.google_scan_accessibility, stringResource(PrivacyR.string.google_auto_scan), stringResource(PrivacyR.string.google_scan_controls)),
             searchTerms = listOf("automatic", "google", "document", "scan"),
             enabled = interactionEnabled,
             onClick = onAutomaticScan,
@@ -1864,7 +1864,11 @@ private fun MoreDestination(
     val context = LocalContext.current
     val offer = remember(context) { org.synapseworks.pageharbor.premium.foundingOffer(context) }
     var offerOpen by remember { mutableStateOf(false) }
-    val supportAction = rememberSupportAction()
+    var qualityDialog by rememberSaveable { mutableStateOf(false) }
+    if (qualityDialog) PdfQualityDialog(PdfQuality.read(context), false, { qualityDialog = false }) {
+        it.persist(context)
+        qualityDialog = false
+    }
     var syncInfo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (syncInfo) {
         fun openSync(screen: String) {
@@ -1959,6 +1963,8 @@ private fun MoreDestination(
                         onToggleDraftRecovery,
                         enabled = draftRecoveryEnabled != null,
                     ),
+                    MoreAction(Icons.Default.PictureAsPdf, PrivacyR.string.pdf_quality,
+                        PrivacyR.string.pdf_quality_help, { qualityDialog = true }),
                     MoreAction(
                         Icons.Default.TextFields,
                         R.string.ocr_language_title,
@@ -1995,14 +2001,13 @@ private fun MoreDestination(
                 style = MaterialTheme.typography.titleMedium,
             )
             MoreActionGroup(
-                actions = listOfNotNull(
+                actions = listOf(
                     MoreAction(
                         Icons.Default.Lightbulb,
                         R.string.more_suggest_title,
                         R.string.more_suggest_description,
                         onSuggestFeature,
                     ),
-                    supportAction,
                     MoreAction(
                         Icons.Default.Star,
                         R.string.more_rate_title,

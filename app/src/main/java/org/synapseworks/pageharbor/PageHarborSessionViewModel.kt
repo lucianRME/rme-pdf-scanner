@@ -74,6 +74,8 @@ private data class ActiveDocumentAcquisition(
     val kind: DocumentAcquisitionKind,
     val mode: DocumentAcquisitionMode,
     val token: DocumentAcquisitionToken,
+    val revision: Long,
+    val initialOcr: OcrUiState,
 )
 
 internal data class DocumentSessionLease(
@@ -367,43 +369,59 @@ class PageHarborSessionViewModel internal constructor(
     }
 
 
-    internal fun beginScannerRequest(): ScannerRequestMode? {
-        if(!historyReady())return null
-        if (activeAcquisition != null) return null
-        if (scannerState is ScannerSpikeState.ResultSummary && remainingPageCapacity() == 0) {
-            return null
+    private var savedLibraryRevision: Long? = null
+
+    internal val hasCaptureContent: Boolean
+        get() = documentPages.isNotEmpty() || documentSession.directPdfSource != null
+
+    internal val needsSaveBeforeNewDocument: Boolean
+        get() = hasCaptureContent && (documentSession.libraryDocument == null ||
+            savedLibraryRevision != documentRevision || hasPendingOcr)
+
+    private val hasPendingOcr: Boolean
+        get() = ocrUiState is OcrUiState.Success || ocrUiState == OcrUiState.Recognizing
+
+    private fun ActiveDocumentAcquisition.stillTargetsCurrentDocument(): Boolean =
+        revision == documentRevision && (mode != DocumentAcquisitionMode.REPLACE || !hasPendingOcr || ocrUiState === initialOcr)
+
+    private fun canAcquire(mode: DocumentAcquisitionMode): Boolean {
+        if (!historyReady() || activeAcquisition != null) return false
+        if (recovery?.prompt?.let { it != org.synapseworks.pageharbor.document.recovery.DraftPrompt.NONE } == true) return false
+        return when (mode) {
+            DocumentAcquisitionMode.REPLACE -> !needsSaveBeforeNewDocument
+            DocumentAcquisitionMode.APPEND -> documentPages.isNotEmpty() && remainingPageCapacity() > 0
         }
-        val requestMode = if (scannerState is ScannerSpikeState.ResultSummary) {
-            ScannerRequestMode.ADD_PAGES
-        } else {
-            ScannerRequestMode.INITIAL_SCAN
-        }
+    }
+
+    internal val pendingScannerToken: DocumentAcquisitionToken?
+        get() = activeAcquisition?.takeIf { it.kind == DocumentAcquisitionKind.SCANNER }?.token
+
+    internal fun beginScannerRequest(requestMode: ScannerRequestMode = ScannerRequestMode.INITIAL_SCAN): ScannerRequestMode? {
         val acquisitionMode = when (requestMode) {
             ScannerRequestMode.INITIAL_SCAN -> DocumentAcquisitionMode.REPLACE
             ScannerRequestMode.ADD_PAGES -> DocumentAcquisitionMode.APPEND
         }
+        if (!canAcquire(acquisitionMode)) return null
         val token = acquisitionCoordinator.begin(acquisitionMode) ?: return null
         activeAcquisition = ActiveDocumentAcquisition(
             kind = DocumentAcquisitionKind.SCANNER,
             mode = acquisitionMode,
             token = token,
+            revision = documentRevision,
+            initialOcr = ocrUiState,
         )
         lastAcquisitionError = null
         importUiState = DocumentImportUiState.Idle
-        if (requestMode == ScannerRequestMode.INITIAL_SCAN) {
+        if (requestMode == ScannerRequestMode.INITIAL_SCAN && !hasCaptureContent) {
             scannerState = ScannerSpikeState.Preparing
         }
         return requestMode
     }
 
-    internal fun beginContinuousRequest(): DocumentAcquisitionToken? {
-        if(!historyReady())return null
-        if(activeAcquisition!=null||remainingPageCapacity()==0)return null
-        // A legacy PDF-only result has no reviewable image pages to append without losing content.
-        if(documentPages.isEmpty()&&documentSession.directPdfSource!=null)return null
-        val mode=if(documentPages.isEmpty())DocumentAcquisitionMode.REPLACE else DocumentAcquisitionMode.APPEND
+    internal fun beginContinuousRequest(mode: DocumentAcquisitionMode = DocumentAcquisitionMode.REPLACE): DocumentAcquisitionToken? {
+        if (!canAcquire(mode)) return null
         val token=acquisitionCoordinator.begin(mode)?:return null
-        activeAcquisition=ActiveDocumentAcquisition(DocumentAcquisitionKind.CONTINUOUS,mode,token)
+        activeAcquisition=ActiveDocumentAcquisition(DocumentAcquisitionKind.CONTINUOUS,mode,token,documentRevision,ocrUiState)
         return token
     }
 
@@ -414,16 +432,19 @@ class PageHarborSessionViewModel internal constructor(
 
     internal fun completeContinuousRequest(token:DocumentAcquisitionToken,revision:Long,input:DocumentAcquisitionInput):Boolean {
         val request=activeAcquisition?.takeIf{it.kind==DocumentAcquisitionKind.CONTINUOUS&&it.token==token}?:return false
-        if(revision!=documentRevision){cancelContinuousRequest(token);return false}
+        if (revision != request.revision || !request.stillTargetsCurrentDocument()) {
+            cancelContinuousRequest(token)
+            return false
+        }
         val previous=documentSession
         val defer=request.mode==DocumentAcquisitionMode.REPLACE&&activeDocumentSessionLeases.isNotEmpty()
         val result=acquisitionCoordinator.complete(token,previous,input,deferReplacedSessionCleanup=defer)
         activeAcquisition=null
         if(result !is DocumentAcquisitionResult.Success){historyPins();return false}
         if(defer)deferredReleaseSessions+=previous
-        replaceDocumentSession(result.session,if(request.mode==DocumentAcquisitionMode.APPEND)HistoryAction.APPEND else null)
+        publishAcquisition(result.session, request.mode)
         scannerState=createScannerResultSummary(result.session.pages.size,null)
-        lastAcquisitionError=null;ocrUiState=OcrUiState.Idle;ocrSelectedPageIndex=0
+        lastAcquisitionError=null
         resetTransientState();screen=PageHarborScreen.ScanResult;return true
     }
 
@@ -431,7 +452,8 @@ class PageHarborSessionViewModel internal constructor(
         (acquisitionCoordinator.limits.maxPages - activePageCount()).coerceAtLeast(0)
 
     internal fun remainingImportPageCapacity(): Int =
-        (DEFAULT_MAX_IMPORTED_DOCUMENT_PAGES - activePageCount()).coerceAtLeast(0)
+        if (activeAcquisition?.mode == DocumentAcquisitionMode.REPLACE) DEFAULT_MAX_IMPORTED_DOCUMENT_PAGES
+        else (DEFAULT_MAX_IMPORTED_DOCUMENT_PAGES - activePageCount()).coerceAtLeast(0)
 
     fun cancelScannerRequest() {
         val request = activeAcquisition?.takeIf { it.kind == DocumentAcquisitionKind.SCANNER }
@@ -441,7 +463,7 @@ class PageHarborSessionViewModel internal constructor(
         historyPins()
         lastAcquisitionError = null
         when (request.mode.toScannerRequestMode()) {
-            ScannerRequestMode.INITIAL_SCAN -> scannerState = ScannerSpikeState.Cancelled
+            ScannerRequestMode.INITIAL_SCAN -> if (!hasCaptureContent) scannerState = ScannerSpikeState.Cancelled
             ScannerRequestMode.ADD_PAGES -> screen = PageHarborScreen.ScanResult
         }
     }
@@ -512,11 +534,13 @@ class PageHarborSessionViewModel internal constructor(
             DocumentAcquisitionKind.SCANNER,
             DocumentAcquisitionMode.REPLACE,
             token,
+            documentRevision,
+            ocrUiState,
         )
         completeScannerReferences(scannerState, scannedPdfReference, scannedPageReferences)
     }
 
-    fun beginImportRequest(origin: DocumentImportOrigin): Boolean {
+    fun beginImportRequest(origin: DocumentImportOrigin, mode: DocumentAcquisitionMode = DocumentAcquisitionMode.REPLACE): Boolean {
         if(!historyReady())return false
         if (activeAcquisition != null) {
             if (!activeAcquisition.isImport()) {
@@ -524,15 +548,11 @@ class PageHarborSessionViewModel internal constructor(
             }
             return false
         }
-        if (remainingImportPageCapacity() == 0) {
+        if (mode == DocumentAcquisitionMode.APPEND && remainingImportPageCapacity() == 0) {
             importUiState = DocumentImportUiState.Error(DocumentImportError.PAGE_LIMIT_EXCEEDED)
             return false
         }
-        val mode = if (documentPages.isEmpty()) {
-            DocumentAcquisitionMode.REPLACE
-        } else {
-            DocumentAcquisitionMode.APPEND
-        }
+        if (!canAcquire(mode)) return false
         val token = acquisitionCoordinator.begin(
             mode = mode,
             maximumPageCount = DEFAULT_MAX_IMPORTED_DOCUMENT_PAGES,
@@ -547,6 +567,8 @@ class PageHarborSessionViewModel internal constructor(
             },
             mode = mode,
             token = token,
+            revision = documentRevision,
+            initialOcr = ocrUiState,
         )
         lastAcquisitionError = null
         importUiState = when (origin) {
@@ -580,6 +602,10 @@ class PageHarborSessionViewModel internal constructor(
                 importUiState = DocumentImportUiState.Error(DocumentImportError.INTERRUPTED)
                 return
             }
+        if (!request.stillTargetsCurrentDocument()) {
+            failImportRequest(DocumentImportError.INTERRUPTED)
+            return
+        }
         activeAcquisition = null
         val previousSession = documentSession
         val deferReplacedSessionCleanup =
@@ -594,14 +620,12 @@ class PageHarborSessionViewModel internal constructor(
         ) {
             is DocumentAcquisitionResult.Success -> {
                 if (deferReplacedSessionCleanup) deferredReleaseSessions += previousSession
-                replaceDocumentSession(completion.session,if(request.mode==DocumentAcquisitionMode.APPEND)HistoryAction.APPEND else null)
+                publishAcquisition(completion.session, request.mode)
                 scannerState = createScannerResultSummary(
                     jpegPageCount = completion.session.pages.size,
                     pdfPageCount = null,
                 )
                 lastAcquisitionError = null
-                ocrUiState = OcrUiState.Idle
-                ocrSelectedPageIndex = 0
                 resetTransientState()
                 importUiState = DocumentImportUiState.Completed(
                     importedPages = result.input.pages.size,
@@ -686,6 +710,7 @@ class PageHarborSessionViewModel internal constructor(
         }
         val previous = documentSession
         if (!replaceDocumentSession(session, savedDocument = true)) return false
+        savedLibraryRevision = documentRevision
         recovery?.cleared()
         if (activeDocumentSessionLeases.isEmpty()) {
             acquisitionCoordinator.releaseDetachedSessions(
@@ -915,6 +940,10 @@ class PageHarborSessionViewModel internal constructor(
             lastAcquisitionError = DocumentAcquisitionError.INTERRUPTED
             return
         }
+        if (!request.stillTargetsCurrentDocument()) {
+            failScannerRequest()
+            return
+        }
         val previousSummary = this.scannerState as? ScannerSpikeState.ResultSummary
         activeAcquisition = null
         val input = DocumentAcquisitionInput(
@@ -941,7 +970,7 @@ class PageHarborSessionViewModel internal constructor(
         ) {
             is DocumentAcquisitionResult.Success -> {
                 if (deferReplacedSessionCleanup) deferredReleaseSessions += previousSession
-                replaceDocumentSession(result.session,if(request.mode==DocumentAcquisitionMode.APPEND)HistoryAction.APPEND else null)
+                publishAcquisition(result.session, request.mode)
                 lastAcquisitionError = null
                 this.scannerState = when (request.mode.toScannerRequestMode()) {
                     ScannerRequestMode.INITIAL_SCAN -> scannerState
@@ -950,8 +979,6 @@ class PageHarborSessionViewModel internal constructor(
                         pdfPageCount = previousSummary?.pdfPageCount,
                     )
                 }
-                ocrUiState = OcrUiState.Idle
-                ocrSelectedPageIndex = 0
                 resetTransientState()
                 screen = PageHarborScreen.ScanResult
             }
@@ -979,9 +1006,18 @@ class PageHarborSessionViewModel internal constructor(
         historyPins()
         lastAcquisitionError = error
         when (mode) {
-            ScannerRequestMode.INITIAL_SCAN -> scannerState = ScannerSpikeState.Error
+            ScannerRequestMode.INITIAL_SCAN -> if (!hasCaptureContent) scannerState = ScannerSpikeState.Error
             ScannerRequestMode.ADD_PAGES -> screen = PageHarborScreen.ScanResult
         }
+    }
+
+    private fun publishAcquisition(updated: DocumentSession, mode: DocumentAcquisitionMode) {
+        // Appending leaves prior page indices and pixels intact.
+        val retainedOcr = (ocrUiState as? OcrUiState.Success)?.takeIf { mode == DocumentAcquisitionMode.APPEND }
+        replaceDocumentSession(updated, if (mode == DocumentAcquisitionMode.APPEND) HistoryAction.APPEND else null)
+        ocrUiState = retainedOcr ?: OcrUiState.Idle
+        if (retainedOcr == null) lastOcrScript = null
+        ocrSelectedPageIndex = 0
     }
 
     private fun invalidatePageOrderDependentState() {

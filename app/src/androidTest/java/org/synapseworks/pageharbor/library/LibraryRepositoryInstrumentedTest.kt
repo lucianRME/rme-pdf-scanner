@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.synapseworks.pageharbor.ScannerRequestMode
 import org.synapseworks.pageharbor.PageHarborSessionViewModel
 import org.synapseworks.pageharbor.R
 import org.synapseworks.pageharbor.document.session.DocumentImageMetadata
@@ -77,6 +78,89 @@ class LibraryRepositoryInstrumentedTest {
         context.deleteDatabase(restartDatabaseName)
         sourceDirectory.deleteRecursively()
         libraryDirectory.deleteRecursively()
+    }
+
+    @Test
+    fun newScanAndExplicitAppendHaveSeparateDurableDestinations() = runBlocking {
+        val a = page(1, "blue.jpg", android.graphics.Color.BLUE)
+        val b = page(2, "orange.jpg", android.graphics.Color.rgb(235, 110, 30))
+        val layer = org.synapseworks.pageharbor.document.annotation.AnnotationFixtures.layer()
+        fun pdf(name: String, color: Int): File = File(sourceDirectory, name).also { file ->
+            val pdf = android.graphics.pdf.PdfDocument()
+            try {
+                val sheet = pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(48, 64, 1).create())
+                sheet.canvas.drawColor(color)
+                pdf.finishPage(sheet)
+                file.outputStream().use(pdf::writeTo)
+            } finally { pdf.close() }
+        }
+        val pdfA = pdf("blue.pdf", android.graphics.Color.BLUE)
+        val pdfB = pdf("orange.pdf", android.graphics.Color.rgb(235, 110, 30))
+        val savedA = repository.saveSession(
+            session(a.copy(annotations = layer)).copy(originalPdfSources = listOf(
+                DocumentResource(Uri.fromFile(pdfA).toString(), DocumentResourceOwnership.USER_OR_EXTERNAL))), "Synthetic A",
+            ocrResult = OcrResult(listOf(OcrPageResult(0, "Alpha"))),
+        ).successValue()
+        val dao = database.libraryDao()
+        val aRow = dao.pages(savedA.id).single()
+        val aDocument = requireNotNull(dao.document(savedA.id))
+        val vm = PageHarborSessionViewModel()
+        fun injectB() = vm.completeScannerRequest(
+            org.synapseworks.pageharbor.scanner.createScannerResultSummary(1, 1),
+            Uri.fromFile(pdfB), listOf(b.source.toAndroidUri()), listOf(b.imageMetadata),
+        )
+        fun hash(file: File) = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        val originalA = hash(File(sourceDirectory, "blue.jpg"))
+        val originalB = hash(File(sourceDirectory, "orange.jpg"))
+        assertTrue(originalA != originalB)
+        assertTrue(vm.openLibraryDocument(repository.openDocument(savedA.id).successValue().session))
+        assertEquals(ScannerRequestMode.INITIAL_SCAN, vm.beginScannerRequest())
+        vm.cancelScannerRequest()
+        assertEquals(savedA.id, vm.documentSession.libraryDocument?.documentId)
+        assertEquals(ScannerRequestMode.INITIAL_SCAN, vm.beginScannerRequest())
+        injectB()
+        assertEquals(null, vm.documentSession.libraryDocument)
+        val savedB = repository.saveSession(vm.documentSession, "Synthetic B",
+            ocrResult = OcrResult(listOf(OcrPageResult(0, "Beta")))).successValue()
+        assertTrue(savedA.id != savedB.id)
+        assertEquals(aDocument, dao.document(savedA.id))
+        assertEquals(aRow, dao.pages(savedA.id).single())
+        val bRow = dao.pages(savedB.id).single()
+        assertTrue(bRow.pageId != aRow.pageId)
+        assertEquals("Beta", bRow.ocrText)
+        assertEquals("", bRow.annotations)
+        assertEquals(originalB, hash(requireNotNull(fileStore.resolve(bRow.relativePath))))
+        assertTrue(vm.openLibraryDocument(repository.openDocument(savedA.id).successValue().session))
+        assertEquals(ScannerRequestMode.ADD_PAGES, vm.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
+        injectB()
+        assertEquals(savedA.id, repository.saveSession(vm.documentSession, "Synthetic A").successValue().id)
+        val rows = dao.pages(savedA.id)
+        assertEquals(2, rows.size)
+        assertEquals(aRow.pageId, rows.first().pageId)
+        assertEquals("Alpha", rows.first().ocrText)
+        assertEquals(aRow.activeOcrArtifactRevision, rows.first().activeOcrArtifactRevision)
+        assertEquals(layer, repository.openDocument(savedA.id).successValue().session.pages.first().annotations)
+        assertEquals(originalA, hash(requireNotNull(fileStore.resolve(rows.first().relativePath))))
+        assertEquals(originalB, hash(requireNotNull(fileStore.resolve(rows.last().relativePath))))
+        fun assetHash(asset: LibrarySourceAssetEntity): String {
+            val actual = hash(requireNotNull(fileStore.resolve(asset.relativePath)))
+            assertEquals(actual, asset.sha256)
+            return actual
+        }
+        assertEquals(setOf(hash(pdfA), hash(pdfB)), dao.sourceAssets(savedA.id).map(::assetHash).toSet())
+        assertEquals(hash(pdfB), assetHash(dao.sourceAssets(savedB.id).single()))
+        assertEquals(bRow, dao.pages(savedB.id).single())
+        assertEquals(originalA, hash(File(sourceDirectory, "blue.jpg")))
+        assertEquals(originalB, hash(File(sourceDirectory, "orange.jpg")))
+        val db = database.openHelper.readableDatabase
+        fun count(sql: String) = db.query(sql).use { it.moveToFirst(); it.getInt(0) }
+        assertEquals(2, count("SELECT count(*) FROM library_documents"))
+        assertEquals(3, count("SELECT count(*) FROM library_pages"))
+        assertEquals(0, db.query("PRAGMA foreign_key_check").use { it.count })
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
+            putString("synthetic_capture", "A=${savedA.id},B=${savedB.id},A_sha256=$originalA,B_sha256=$originalB,new_counts=1+1,append_counts=2+1")
+        })
     }
 
     @Test fun collagePreservesOriginalOcrCreatesFreshIdentityAndRejectsCorruptPhysicalPair()=runBlocking {

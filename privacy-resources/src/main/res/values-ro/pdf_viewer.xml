@@ -1,0 +1,18 @@
+<resources>
+    <string name="viewer_title">Vizualizator PDF</string>
+    <string name="viewer_position">Pagina %1$d din %2$d</string>
+    <string name="viewer_page">Pagina %1$d</string>
+    <string name="viewer_full">Ecran complet</string>
+    <string name="viewer_exit">Ieși din ecranul complet</string>
+    <string name="viewer_zoom_in">Mărește</string>
+    <string name="viewer_zoom_out">Micșorează</string>
+    <string name="viewer_save">Salvează în RME</string>
+    <string name="viewer_edit">Editează o copie</string>
+    <string name="viewer_saved">Salvat în RME</string>
+    <string name="viewer_name">Copie PDF</string>
+    <string name="viewer_error">Fișierul PDF nu a putut fi deschis. Verifică accesul, dimensiunea și protecția prin parolă.</string>
+    <string name="viewer_save_error">Copia nu a putut fi salvată.</string>
+    <string name="viewer_unlock">Deblochează vizualizatorul PDF</string>
+    <string name="viewer_close">Închide</string>
+    <string name="viewer_preparing">Se pregătește copia…</string>
+</resources>

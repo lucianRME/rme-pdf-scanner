@@ -1,5 +1,7 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.document.PdfQuality
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeFilterChip
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
@@ -220,6 +222,7 @@ fun ScanResultScreen(
     onOpenDocx: () -> Unit = {},
     onOpenWorkflows: () -> Unit = {},
     onBack: () -> Unit,
+    onExportWithQuality: (PdfQuality) -> Unit = {},
     onSavePdf: () -> Unit,
     onSaveSearchablePdf: () -> Unit,
     onSharePdf: () -> Unit,
@@ -233,6 +236,10 @@ fun ScanResultScreen(
     onRecognizeText: (Int) -> Unit,
     onViewRecognizedText: (Int) -> Unit,
     onManualScan: () -> Unit = {},
+    onAddGooglePages: () -> Unit = {},
+    onNewCamera: () -> Unit = {},
+    onNewGoogle: () -> Unit = {},
+    cleanSavedDocument: Boolean = false,
     onImportFiles: () -> Unit,
     onCancelImport: () -> Unit,
     onDiscard: () -> Unit,
@@ -575,6 +582,11 @@ fun ScanResultScreen(
                         pageControls()
                     }
                 }
+                if (cleanSavedDocument) {
+                    RmeSecondaryButton(onClick = { activeSheet = DocumentSheet.New }, enabled = reviewActionsEnabled) {
+                        Text(stringResource(PrivacyR.string.scan_new_document))
+                    }
+                }
                 DocumentBottomBar(
                     librarySaveLabel = librarySaveLabel,
                     canSaveToLibrary = hasProcessablePages && reviewActionsEnabled,
@@ -769,7 +781,19 @@ fun ScanResultScreen(
     }
 
     when (activeSheet) {
+        DocumentSheet.New -> RmeModalBottomSheet(onDismissRequest = { activeSheet = null }) {
+            SheetContentColumn(title = stringResource(PrivacyR.string.scan_new_document)) {
+                SheetActionRow(icon = Icons.Default.CameraAlt, title = stringResource(PrivacyR.string.scan_camera),
+                    supportingText = stringResource(PrivacyR.string.scan_independent), enabled = reviewActionsEnabled,
+                    onClick = { activeSheet = null; onNewCamera() })
+                SheetActionRow(icon = Icons.Default.CameraAlt, title = stringResource(PrivacyR.string.google_auto_scan),
+                    supportingText = stringResource(PrivacyR.string.scan_independent), enabled = reviewActionsEnabled,
+                    onClick = { activeSheet = null; onNewGoogle() })
+            }
+        }
         DocumentSheet.Add -> DocumentAddSheet(
+            targetTitle = libraryDocument?.title ?: stringResource(PrivacyR.string.scan_unsaved_document),
+            onGoogleScan = { activeSheet = null; onAddGooglePages() },
             canAddPages = canAddPages && sessionActionsEnabled,
             onDismiss = { activeSheet = null },
             onScanPages = { activeSheet = null; onManualScan() },
@@ -779,7 +803,13 @@ fun ScanResultScreen(
             },
         )
 
+        DocumentSheet.Quality -> PdfQualityDialog(PdfQuality.read(LocalContext.current), true, { activeSheet = null }) {
+            activeSheet = null
+            onExportWithQuality(it)
+        }
+
         DocumentSheet.More -> DocumentMoreSheet(
+            onQuality = { activeSheet = DocumentSheet.Quality },
             hasPages = hasProcessablePages,
             shareEnabled = shareEnabled,
             pdfExportEnabled = sessionActionsEnabled && !saving,
@@ -975,7 +1005,7 @@ private fun DocumentBottomBar(
                 Modifier.horizontalScroll(rememberScrollState()).width(barWidth),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                EditorAction(Icons.Default.Add, R.string.document_action_add, showLabels, canAddPages,
+                EditorAction(Icons.Default.Add, PrivacyR.string.document_action_add, showLabels, canAddPages,
                     onAdd, Modifier.weight(1f).testTag("document-add"))
                 EditorAction(Icons.Default.Edit, R.string.document_action_edit, showLabels, canEdit,
                     onEdit, Modifier.weight(1f).testTag("document-edit"))
@@ -1387,25 +1417,30 @@ private fun EmptyDocumentWorkspace(modifier: Modifier, pageCount: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DocumentAddSheet(
+    targetTitle: String,
+    onGoogleScan: () -> Unit,
     canAddPages: Boolean,
     onDismiss: () -> Unit,
     onScanPages: () -> Unit,
     onImportFiles: () -> Unit,
 ) {
     RmeModalBottomSheet(onDismissRequest = onDismiss) {
-        SheetContentColumn(title = stringResource(R.string.document_add_title)) {
+        SheetContentColumn(title = stringResource(PrivacyR.string.scan_add_target, targetTitle)) {
             SheetActionRow(
                 icon = Icons.Default.CameraAlt,
-                title = stringResource(R.string.capture_add_scan),
-                supportingText = stringResource(R.string.document_add_pages_description),
+                title = stringResource(PrivacyR.string.capture_add_scan),
+                supportingText = stringResource(PrivacyR.string.document_add_pages_description),
                 enabled = canAddPages,
                 onClick = onScanPages,
             )
+            SheetActionRow(icon = Icons.Default.CameraAlt, title = stringResource(PrivacyR.string.google_auto_scan),
+                supportingText = stringResource(PrivacyR.string.document_add_pages_description), enabled = canAddPages,
+                onClick = onGoogleScan)
             HorizontalDivider()
             SheetActionRow(
                 icon = Icons.Default.UploadFile,
-                title = stringResource(R.string.import_add_files_action),
-                supportingText = stringResource(R.string.document_add_files_description),
+                title = stringResource(PrivacyR.string.import_add_files_action),
+                supportingText = stringResource(PrivacyR.string.document_add_files_description),
                 enabled = canAddPages,
                 onClick = onImportFiles,
             )
@@ -1423,6 +1458,7 @@ private fun DocumentAddSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DocumentMoreSheet(
+    onQuality: () -> Unit,
     hasPages: Boolean,
     shareEnabled: Boolean,
     pdfExportEnabled: Boolean,
@@ -1459,6 +1495,8 @@ private fun DocumentMoreSheet(
         modifier = Modifier.testTag("document-more-sheet"),
     ) {
         SheetContentColumn(title = stringResource(R.string.document_more_title)) {
+            SheetActionRow(icon = Icons.Default.PictureAsPdf, title = stringResource(PrivacyR.string.pdf_quality_override),
+                supportingText = stringResource(PrivacyR.string.pdf_quality_once), enabled = hasPages && pdfExportEnabled, onClick = onQuality)
             SheetActionRow(
                 icon = Icons.Default.Search,
                 title = stringResource(R.string.search_redact),
@@ -1730,7 +1768,7 @@ private fun SheetActionRow(
     )
 }
 
-private enum class DocumentSheet { Add, More }
+private enum class DocumentSheet { New, Add, More, Quality }
 
 private enum class DocumentEditPanel { None, Tools, Filters }
 

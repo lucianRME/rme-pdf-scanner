@@ -149,6 +149,23 @@ class HomeScreenTest {
     }
 
     @Test
+    fun moreHasFeedbackButNoDonationActions() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        composeTestRule.setContent { PageHarborApp(libraryHasDocuments = false) }
+        composeTestRule.onNodeWithText(ctx.getString(R.string.navigation_more)).performClick()
+        for (res in listOf(R.string.more_suggest_title, R.string.more_rate_title, R.string.more_share_title)) {
+            composeTestRule.onNodeWithText(ctx.getString(res)).performScrollTo().assertIsDisplayed()
+            for (label in listOf("Donate", "Donează", "Support RME PDF Scanner", "Susține RME PDF Scanner",
+                "Tip the developer", "GitHub Sponsors", "Revolut", "PayPal")) {
+                composeTestRule.onAllNodesWithText(label, ignoreCase = true, useUnmergedTree = true)
+                    .assertCountEquals(0)
+                composeTestRule.onAllNodesWithContentDescription(label, ignoreCase = true, useUnmergedTree = true)
+                    .assertCountEquals(0)
+            }
+        }
+    }
+
+    @Test
     fun emptyLibraryDisablesMoreDestinationMoveActionWithExplanation() {
         composeTestRule.setContent {
             PageHarborApp(libraryHasDocuments = false)
@@ -1134,7 +1151,7 @@ class HomeScreenTest {
                 onPageRotate = { calls += "rotate:$it" },
                 onPageMove = { pageId, offset -> calls += "move:$pageId:$offset" },
                 onPageRemove = { calls += "remove:$it" },
-                onImportFiles = { calls += "import" },
+                onAddFiles = { calls += "import" },
             )
         }
 
@@ -1884,7 +1901,7 @@ class HomeScreenTest {
                     documentPage(1L),
                     documentPage(2L),
                 ),
-                onManualScan = { addPagesCalls += 1 },
+                onAddCameraPages = { addPagesCalls += 1 },
             )
         }
 
@@ -1916,7 +1933,7 @@ class HomeScreenTest {
                 documentPages = (1L..LEGACY_UI_PAGE_COUNT.toLong()).map { id ->
                     documentPage(id)
                 },
-                onManualScan = { addPagesCalls += 1 },
+                onAddCameraPages = { addPagesCalls += 1 },
             )
         }
 
@@ -2558,7 +2575,7 @@ class HomeScreenTest {
 
     private fun openDocumentAdd() {
         composeTestRule.onNodeWithText("Add").performClick()
-        composeTestRule.onNodeWithText("Add to document").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Add pages to Unsaved document").assertIsDisplayed()
     }
 
     private fun openDocumentEdit() {

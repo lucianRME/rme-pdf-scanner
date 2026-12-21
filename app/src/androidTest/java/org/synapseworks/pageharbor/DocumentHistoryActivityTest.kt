@@ -61,7 +61,7 @@ class DocumentHistoryActivityTest {
     }
     @Test fun acquisitionAndBatchDraftCannotNavigateAndCancelRecordsNothing(){
         compose.runOnIdle{model().rotatePageClockwise(10)};ready();val after=model().documentSession
-        compose.runOnIdle{val t=model().beginContinuousRequest()!!;assertFalse(model().undoDocument());model().cancelContinuousRequest(t);model().batchEditor.open();assertFalse(compose.activity.navigateDocumentHistory(true));model().batchEditor.close()}
+        compose.runOnIdle{val t=model().beginContinuousRequest(DocumentAcquisitionMode.APPEND)!!;assertFalse(model().undoDocument());model().cancelContinuousRequest(t);model().batchEditor.open();assertFalse(compose.activity.navigateDocumentHistory(true));model().batchEditor.close()}
         ready();assertSame(after,model().documentSession);assertEquals(1,model().historyState.undoCount);click("history-undo")
     }
     @Test fun missingRestorationDisplaysFailureAndRetainsCurrentDocumentAndCursor(){

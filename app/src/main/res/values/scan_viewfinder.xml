@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="google_scan_controls">Uses Google’s camera controls</string>
     <string name="google_scan_accessibility">%1$s. %2$s.</string>
     <string name="qr_automatic">Point at a QR code</string>
     <string name="qr_paused">Scanning paused</string>

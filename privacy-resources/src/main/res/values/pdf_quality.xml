@@ -1,0 +1,10 @@
+<resources>
+    <string name="pdf_quality">PDF quality</string>
+    <string name="pdf_quality_original">Original</string>
+    <string name="pdf_quality_balanced">Balanced (recommended)</string>
+    <string name="pdf_quality_small">Small</string>
+    <string name="pdf_quality_very_small">Very small</string>
+    <string name="pdf_quality_help">Smaller PDFs can lose fine detail. This setting applies to normal PDF export and sharing. Editable library originals keep their quality.</string>
+    <string name="pdf_quality_override">Export with quality…</string>
+    <string name="pdf_quality_once">Choose a quality for this export only.</string>
+</resources>

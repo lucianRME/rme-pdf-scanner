@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1] - 2026-12-21
+
+- Start an independent scan from Home or Documents. Use Add pages in the editor to extend the named document with the camera, Google scanner or files.
+- Choose a quality for ordinary PDF export and sharing under More → Preferences. Original is the default. Editable library assets keep their existing quality.
+- Open a PDF from another app in an offline reader. Scroll, zoom or use full screen. Save to RME or Edit a copy creates a library copy on request.
+- Apply Immediate App Lock to an already-open PDF reader when returning to the app.
+- Remove in-app donation actions from all distributions.
+
+[English and Romanian release notes](docs/releases/v1.9.1.md)
+
 ## [1.9.0] - 2026-12-16
 
 - Search recognized text offline, select matches and preview a separate image-only redacted PDF.

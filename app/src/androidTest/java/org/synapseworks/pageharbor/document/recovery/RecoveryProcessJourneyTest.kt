@@ -124,6 +124,54 @@ class RecoveryProcessJourneyTest {
         AnnotationStyle(rgb = 0xff0000, stroke = .018f),
     )))
 
+    @Test fun prepareCaptureIntentDraft() {
+        val root = directory()
+        ready()
+        main { if (!vm.recovery!!.enabled) vm.recovery!!.toggle() }
+        val uri = sheet(root, "ALPHA")
+        main {
+            check(vm.beginScannerRequest() == org.synapseworks.pageharbor.ScannerRequestMode.INITIAL_SCAN)
+            vm.completeScannerRequest(createScannerResultSummary(1, null), null, listOf(uri))
+        }
+        ready()
+        main { assertTrue(vm.rotatePageClockwise(vm.documentPages.single().id.value)) }
+        checkpointMatches { it.session.pages.single().rotation == DocumentPageRotation.DEGREES_90 }
+        File(root, "alpha-sha").writeText(digest(uri))
+        waitForHost(root)
+    }
+
+    @Test fun recoveredScanKeepsItsDestinationAcrossRotationAndExplicitAdd() {
+        val root = directory()
+        await(20_000) { vm.recovery?.prompt == DraftPrompt.OFFER }
+        main {
+            assertNull(vm.beginScannerRequest())
+            assertNull(vm.beginContinuousRequest())
+            vm.recovery!!.resume()
+        }
+        ready()
+        scenario.recreate()
+        scenario.onActivity { activity = it }
+        ready()
+        main {
+            val original = vm.documentSession
+            assertEquals(DocumentPageRotation.DEGREES_90, original.pages.single().rotation)
+            assertEquals(File(root, "alpha-sha").readText(), digest(original.pages.single().source))
+            assertNull(vm.beginScannerRequest())
+            assertNull(vm.beginContinuousRequest())
+            val token = requireNotNull(vm.beginContinuousRequest(DocumentAcquisitionMode.APPEND))
+            vm.cancelContinuousRequest(token)
+            assertSame(original, vm.documentSession)
+            assertEquals(org.synapseworks.pageharbor.ScannerRequestMode.ADD_PAGES,
+                vm.beginScannerRequest(org.synapseworks.pageharbor.ScannerRequestMode.ADD_PAGES))
+            vm.completeScannerRequest(createScannerResultSummary(1, null), null, listOf(sheet(root, "BRAVO")))
+            assertEquals(2, vm.documentPages.size)
+            assertEquals(original.pages.single(), vm.documentPages.first())
+            vm.clearScan()
+        }
+        ready()
+        main { if (vm.recovery!!.enabled) vm.recovery!!.toggle() }
+    }
+
     @Test fun prepareEditedScan() {
         val root = directory()
         ready()

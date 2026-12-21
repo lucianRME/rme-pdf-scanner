@@ -36,7 +36,7 @@ class BookSplitPublicationTest {
     @Test fun sessionPublicationRejectsRevisionAndAcquisitionRacesAndDuplicateHandoff() {
         val owner=PageHarborSessionViewModel();val p=page(1);owner.installDocumentSessionForTest(DocumentSession(listOf(p)));val before=owner.documentSession;val rev=owner.documentRevision
         assertFalse(owner.applyBookSplit(before,rev-1,listOf(replacement(p))))
-        val token=owner.beginContinuousRequest()!!;assertFalse(owner.applyBookSplit(before,rev,listOf(replacement(p))));owner.cancelContinuousRequest(token)
+        val token=owner.beginContinuousRequest(DocumentAcquisitionMode.APPEND)!!;assertFalse(owner.applyBookSplit(before,rev,listOf(replacement(p))));owner.cancelContinuousRequest(token)
         owner.ocrUiState=OcrUiState.Recognizing;assertTrue(owner.applyBookSplit(before,rev,listOf(replacement(p))));assertEquals(rev+1,owner.documentRevision);assertEquals(OcrUiState.Idle,owner.ocrUiState)
         assertFalse(owner.applyBookSplit(before,rev,listOf(replacement(p))));assertEquals(2,owner.documentPages.size)
     }

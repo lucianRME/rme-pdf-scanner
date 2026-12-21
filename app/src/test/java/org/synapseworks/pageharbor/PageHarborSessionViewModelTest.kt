@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor
 
+import org.synapseworks.pageharbor.document.session.DocumentAcquisitionMode
 import androidx.lifecycle.ViewModelStore
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -35,6 +36,45 @@ import org.synapseworks.pageharbor.ui.PageHarborScreen
 private const val LEGACY_TEST_PAGE_COUNT = 20
 
 class PageHarborSessionViewModelTest {
+    @Test
+    fun explicitAppendPreservesUnsavedOcrOnTheOriginalPage() {
+        val session = completedSession("A")
+        val recognized = OcrUiState.Success(OcrResult(listOf(OcrPageResult(0, "Alpha"))))
+        session.ocrUiState = recognized
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
+        session.completeScannerReferencesForTest(scanSummary(1), scannedPageReferences = listOf("B"))
+        assertEquals(listOf("A", "B"), session.pageReferences())
+        assertEquals(recognized, session.ocrUiState)
+    }
+
+    @Test
+    fun lateOcrDuringNewCapturePreservesSavedDocumentAndUnsavedRecognition() {
+        val session = PageHarborSessionViewModel()
+        session.openLibraryDocument(librarySession("A"))
+        val before = session.documentSession
+        assertEquals(ScannerRequestMode.INITIAL_SCAN, session.beginScannerRequest())
+        val recognized = OcrUiState.Success(OcrResult(listOf(OcrPageResult(0, "Alpha"))))
+        session.ocrUiState = recognized
+        session.completeScannerReferencesForTest(scanSummary(1), scannedPageReferences = listOf("B"))
+        assertEquals(before, session.documentSession)
+        assertEquals(recognized, session.ocrUiState)
+    }
+
+    @Test
+    fun recoveredLibraryDraftCannotBeReplacedByANewCapture() {
+        val session = PageHarborSessionViewModel()
+        val draft = org.synapseworks.pageharbor.document.recovery.EditorDraft(librarySession("A"), null, null)
+        assertEquals(true, session.installRecoveredDraft(draft))
+        session.resetTransientStateForRecreation()
+        assertEquals(null, session.beginScannerRequest())
+        assertEquals(null, session.beginContinuousRequest())
+        assertEquals(false, session.beginImportRequest(DocumentImportOrigin.PICKER))
+        assertEquals(draft.session, session.documentSession)
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
+        session.cancelScannerRequest()
+        assertEquals(draft.session, session.documentSession)
+    }
+
     @Test
     fun librarySearchOpenResolvesStablePageIdAgainstCurrentOrder() {
         val viewModel = PageHarborSessionViewModel()
@@ -105,21 +145,45 @@ class PageHarborSessionViewModelTest {
     }
 
     @Test
-    fun inboundShareAppendsWithoutDestroyingTheActiveSession() {
-        val session = completedSession("scan-1")
+    fun newCaptureProtectsUnsavedEditsAcrossProviders() {
+        val session = completedSession("scan-A")
+        val original = session.documentSession
+        assertEquals(false, session.beginImportRequest(DocumentImportOrigin.INBOUND_SHARE))
+        assertEquals(null, session.beginScannerRequest())
+        assertEquals(null, session.beginContinuousRequest())
+        assertEquals(original, session.documentSession)
+    }
 
-        assertEquals(true, session.beginImportRequest(DocumentImportOrigin.INBOUND_SHARE))
-        session.completeImportRequest(
-            importSuccess("shared-1", sourceCategory = DocumentSourceCategory.INBOUND_SHARE),
-        )
+    @Test
+    fun newGoogleScanFromSavedDocumentRetainsOriginalOnCancellationAndDetachesOnSuccess() {
+        val session = PageHarborSessionViewModel()
+        for (screen in listOf(PageHarborScreen.Home, PageHarborScreen.ScanResult)) {
+            session.openLibraryDocument(librarySession("A"))
+            val original = session.documentSession
+            session.screen = screen
+            assertEquals(ScannerRequestMode.INITIAL_SCAN, session.beginScannerRequest())
+            session.cancelScannerRequest()
+            assertEquals(original, session.documentSession)
+            assertEquals(ScannerRequestMode.INITIAL_SCAN, session.beginScannerRequest())
+            session.completeScannerReferencesForTest(scanSummary(1), scannedPageReferences = listOf("B"))
+            assertEquals(listOf("B"), session.pageReferences())
+            assertEquals(null, session.documentSession.libraryDocument)
+        }
+    }
 
-        assertEquals(listOf("scan-1", "shared-1"), session.pageReferences())
-        assertEquals(DocumentSourceCategory.SCAN, session.documentPages.first().sourceCategory)
-        assertEquals(DocumentSourceCategory.INBOUND_SHARE, session.documentPages.last().sourceCategory)
-        assertEquals(
-            DocumentImportUiState.Completed(1, skippedItems = 0, appended = true),
-            session.importUiState,
-        )
+    @Test
+    fun changedSavedDocumentRequiresSaveAndExplicitAddKeepsItsTarget() {
+        val session = PageHarborSessionViewModel()
+        session.openLibraryDocument(librarySession("A"))
+        session.setPageFilter(session.documentPages.single().id.value, DocumentFilter.GRAYSCALE)
+        val edited = session.documentSession
+        assertEquals(null, session.beginScannerRequest())
+        assertEquals(false, session.beginImportRequest(DocumentImportOrigin.PICKER))
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
+        session.completeScannerReferencesForTest(scanSummary(1), scannedPageReferences = listOf("B"))
+        assertEquals(edited.libraryDocument, session.documentSession.libraryDocument)
+        assertEquals(edited.pages.single(), session.documentPages.first())
+        assertEquals(2, session.documentPages.size)
     }
 
     @Test
@@ -159,7 +223,7 @@ class PageHarborSessionViewModelTest {
     fun cancelledImportKeepsAnActiveDocumentUnchanged() {
         val session = completedSession("scan-1", "scan-2")
 
-        session.beginImportRequest(DocumentImportOrigin.PICKER)
+        session.beginImportRequest(DocumentImportOrigin.PICKER, DocumentAcquisitionMode.APPEND)
         session.cancelImportRequest()
 
         assertEquals(listOf("scan-1", "scan-2"), session.pageReferences())
@@ -185,7 +249,7 @@ class PageHarborSessionViewModelTest {
     fun staleImportCompletionIsRejectedAfterCancellation() {
         val session = completedSession("existing")
 
-        session.beginImportRequest(DocumentImportOrigin.PICKER)
+        session.beginImportRequest(DocumentImportOrigin.PICKER, DocumentAcquisitionMode.APPEND)
         session.cancelImportRequest()
         session.completeImportRequest(importSuccess("stale"))
 
@@ -287,7 +351,7 @@ class PageHarborSessionViewModelTest {
         val session = completedSession("first")
         val initialRevision = session.documentRevision
 
-        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
         session.completeScannerReferencesForTest(
             scanSummary(pageCount = 1),
             scannedPageReferences = listOf("second"),
@@ -440,7 +504,7 @@ class PageHarborSessionViewModelTest {
         val session = completedSession("first")
         val existing = session.documentPages.single()
         session.setPageFilter(existing.id.value, DocumentFilter.HIGH_CONTRAST)
-        session.beginScannerRequest()
+        session.beginScannerRequest(ScannerRequestMode.ADD_PAGES)
         session.completeScannerReferencesForTest(
             scanSummary(pageCount = 1),
             scannedPageReferences = listOf("second"),
@@ -521,7 +585,7 @@ class PageHarborSessionViewModelTest {
         val session = completedSession("first", "second")
         session.screen = PageHarborScreen.Home
 
-        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
         session.cancelScannerRequest()
 
         assertEquals(PageHarborScreen.ScanResult, session.screen)
@@ -533,7 +597,7 @@ class PageHarborSessionViewModelTest {
     fun successfulAddPagesRequestAppendsPagesInOrder() {
         val session = completedSession("first", "second")
 
-        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
         session.completeScannerReferencesForTest(
             scannerState = scanSummary(pageCount = 2),
             scannedPageReferences = listOf("third", "fourth"),
@@ -572,7 +636,7 @@ class PageHarborSessionViewModelTest {
             val session = completedSession(*pageTokens(existingCount).toTypedArray())
 
             assertEquals(Int.MAX_VALUE - existingCount, session.remainingPageCapacity())
-            assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+            assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
             session.completeScannerReferencesForTest(
                 scannerState = scanSummary(pageCount = addedCount),
                 scannedPageReferences = pageTokens(addedCount, startAt = existingCount + 1),
@@ -588,7 +652,7 @@ class PageHarborSessionViewModelTest {
         val session = completedSession(*pageTokens(19).toTypedArray(), limits = DocumentInputLimits(maxPages = 20))
         val before = session.documentPages
 
-        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
         session.completeScannerReferencesForTest(
             scannerState = scanSummary(pageCount = 2),
             scannedPageReferences = listOf("page-20", "page-21"),
@@ -604,7 +668,7 @@ class PageHarborSessionViewModelTest {
         val session = completedSession(*pageTokens(LEGACY_TEST_PAGE_COUNT).toTypedArray())
         val pagesBefore = session.documentPages
 
-        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
         session.completeScannerReferencesForTest(
             scannerState = scanSummary(pageCount = 1),
             scannedPageReferences = listOf("page-21"),
@@ -646,7 +710,7 @@ class PageHarborSessionViewModelTest {
         val session = completedSession("first", "second")
 
         repeat(2) {
-            assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+            assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
             session.cancelScannerRequest()
         }
 
@@ -658,7 +722,7 @@ class PageHarborSessionViewModelTest {
     fun addPagesRequestWithoutScannerContentKeepsTheActiveScanUnchanged() {
         val session = completedSession("first", "second")
 
-        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
         session.completeScannerRequestWithoutResult()
 
         assertEquals(PageHarborScreen.ScanResult, session.screen)
@@ -686,7 +750,7 @@ class PageHarborSessionViewModelTest {
     fun addPagesErrorDoesNotDestroyTheActiveScan() {
         val session = completedSession("first", "second")
 
-        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+        assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
         session.failScannerRequest()
 
         assertEquals(PageHarborScreen.ScanResult, session.screen)
@@ -826,7 +890,7 @@ class PageHarborSessionViewModelTest {
         val firstId = session.documentPages.first().id.value
         assertEquals(true, session.setPageFilter(firstId, DocumentFilter.GRAYSCALE))
         repeat(49) { batch ->
-            assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest())
+            assertEquals(ScannerRequestMode.ADD_PAGES, session.beginScannerRequest(ScannerRequestMode.ADD_PAGES))
             session.completeScannerReferencesForTest(
                 scannerState = scanSummary(pageCount = 20),
                 scannedPageReferences = pageTokens(20, startAt = (batch + 1) * 20 + 1),

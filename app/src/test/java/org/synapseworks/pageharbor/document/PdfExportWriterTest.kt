@@ -2,6 +2,7 @@ package org.synapseworks.pageharbor.document
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InterruptedIOException
 import java.io.IOException
 import java.io.OutputStream
 import org.junit.Assert.assertArrayEquals
@@ -54,6 +55,43 @@ class PdfExportWriterTest {
         )
 
         assertEquals(PdfExportResult.WriteFailed, result)
+    }
+
+    @Test
+    fun fullDestinationAfterPartialWriteReportsFailureAndSourceCanBeRetried() {
+        val original = ByteArray(17000) { it.toByte() }
+        val accepted = ByteArrayOutputStream()
+        var closed = false
+        val limited = object : OutputStream() {
+            override fun write(value: Int) {
+                if (accepted.size() == 8500) throw IOException("No space left on device")
+                accepted.write(value)
+            }
+
+            override fun close() {
+                closed = true
+            }
+        }
+
+        assertEquals(PdfExportResult.WriteFailed, copyPdfToDestination(original.inputStream(), limited))
+        assertEquals(true, closed)
+        assertArrayEquals(original.copyOf(8500), accepted.toByteArray())
+        val retry = ByteArrayOutputStream()
+        assertEquals(PdfExportResult.Success, copyPdfToDestination(original.inputStream(), retry))
+        assertArrayEquals(original, retry.toByteArray())
+    }
+
+    @Test
+    fun interruptionWhileProviderClosesIsReportedEvenAfterAllBytesWereWritten() {
+        val original = byteArrayOf(1, 2, 3)
+        val interrupted = object : ByteArrayOutputStream() {
+            override fun close() {
+                throw InterruptedIOException("Provider interrupted")
+            }
+        }
+
+        assertEquals(PdfExportResult.WriteFailed, copyPdfToDestination(original.inputStream(), interrupted))
+        assertArrayEquals(original, interrupted.toByteArray())
     }
 
     @Test

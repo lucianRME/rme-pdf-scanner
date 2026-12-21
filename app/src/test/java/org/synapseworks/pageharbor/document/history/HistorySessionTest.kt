@@ -76,16 +76,16 @@ class HistorySessionTest {
         }finally{root.deleteRecursively()}
     }
 
-    @Test fun scannerPickerAndInboundAppendEachRecordOneWholeAcceptedAcquisition()=runBlocking {
+    @Test fun scannerAndExplicitPickerAddsEachRecordOneWholeAcceptedAcquisition()=runBlocking {
         val root=Files.createTempDirectory("history-jvm-").toFile()
         try{val v=vm(listOf(page(root,100)));val states=mutableListOf(v.documentSession)
             for(route in 0..2){val inputs=listOf(page(root,10L+route*2),page(root,11L+route*2))
-                if(route==0){assertNotNull(v.beginScannerRequest());v.completeScannerReferencesForTest(org.synapseworks.pageharbor.scanner.createScannerResultSummary(2,null),scannedPageReferences=inputs.map{it.source.reference})}
-                else{assertTrue(v.beginImportRequest(if(route==1)org.synapseworks.pageharbor.document.importing.DocumentImportOrigin.PICKER else org.synapseworks.pageharbor.document.importing.DocumentImportOrigin.INBOUND_SHARE))
+                if(route==0){assertNotNull(v.beginScannerRequest(org.synapseworks.pageharbor.ScannerRequestMode.ADD_PAGES));v.completeScannerReferencesForTest(org.synapseworks.pageharbor.scanner.createScannerResultSummary(2,null),scannedPageReferences=inputs.map{it.source.reference})}
+                else{assertTrue(v.beginImportRequest(org.synapseworks.pageharbor.document.importing.DocumentImportOrigin.PICKER, DocumentAcquisitionMode.APPEND))
                     v.completeImportRequest(org.synapseworks.pageharbor.document.importing.DocumentImportPreparationResult.Success(DocumentAcquisitionInput(inputs.map{p->AcquiredDocumentPage(AcquiredResource(p.source.reference,p.source.ownership,p.source.ownedTemporaryFile),DocumentSourceCategory.SELECTED_IMAGE,"image/jpeg",p.imageMetadata)}),0))}
                 v.awaitHistoryIdle();states+=v.documentSession;assertEquals(route+1,v.historyState.undoCount);assertEquals(3+route*2,v.documentPages.size)
             }
-            assertTrue(v.beginImportRequest(org.synapseworks.pageharbor.document.importing.DocumentImportOrigin.PICKER));v.cancelImportRequest();v.awaitHistoryIdle();assertEquals(3,v.historyState.undoCount)
+            assertTrue(v.beginImportRequest(org.synapseworks.pageharbor.document.importing.DocumentImportOrigin.PICKER, DocumentAcquisitionMode.APPEND));v.cancelImportRequest();v.awaitHistoryIdle();assertEquals(3,v.historyState.undoCount)
             for(target in states.dropLast(1).reversed()){assertTrue(v.undoDocument());v.awaitHistoryIdle();assertSame(target,v.documentSession)}
             for(target in states.drop(1)){assertTrue(v.redoDocument());v.awaitHistoryIdle();assertSame(target,v.documentSession)}
             v.clearScan();assertFalse(v.historyState.busy);val next=v.beginContinuousRequest()!!;v.cancelContinuousRequest(next)

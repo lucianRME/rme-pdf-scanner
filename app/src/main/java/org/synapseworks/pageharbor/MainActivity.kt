@@ -1,11 +1,15 @@
 package org.synapseworks.pageharbor
 
+import org.synapseworks.pageharbor.viewer.EDIT_VIEWER_COPY
+import org.synapseworks.pageharbor.viewer.ViewerLibraryCopy
+import org.synapseworks.pageharbor.document.PdfQuality
 import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ocr.persistence.toEffectiveOcrRequestOrNull
 
 import org.synapseworks.pageharbor.document.recovery.DraftPrompt
 import org.synapseworks.pageharbor.document.recovery.DraftRecoveryDialog
 import android.app.Activity
+import org.synapseworks.pageharbor.document.session.DocumentAcquisitionMode
 import org.synapseworks.pageharbor.image.ManualImageAdjustments
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -457,8 +461,7 @@ class MainActivity : FragmentActivity() {
                 session.completeScannerRequestWithoutResult()
             } else {
                 val pageUris = scannerResult.pages.orEmpty().map { page -> page.imageUri }
-                clearRecognizedText()
-                clearSearchablePdfSave()
+                val previousRevision = session.documentRevision
                 session.completeScannerRequest(
                     scannerState = createScannerResultSummary(
                         jpegPageCount = jpegPageCount,
@@ -468,6 +471,10 @@ class MainActivity : FragmentActivity() {
                     scannedPageUris = pageUris,
                     scannedPageMetadata = pageUris.map(contentResolver::readDocumentImageMetadata),
                 )
+                if (session.documentRevision != previousRevision) {
+                    cancelOcrOperation()
+                    clearSearchablePdfSave()
+                }
             }
         }.onFailure {
             session.failScannerRequest()
@@ -858,6 +865,7 @@ class MainActivity : FragmentActivity() {
             }
         }
         lifecycleScope.launch(Dispatchers.IO) { publishScanShortcuts(applicationContext) }
+        receiveViewerCopy(intent)
         val coldScan = if (savedInstanceState == null) intent.quickScan(this) else null
         coldScan?.let { requestQuickScan(it) }
         lifecycleScope.launch {
@@ -1117,11 +1125,16 @@ class MainActivity : FragmentActivity() {
                     onSaveToLibrary = ::saveCurrentDocumentToLibrary,
                     onExtractLibraryPages = ::extractLibraryPages,
                     searchablePdfSaveState = searchablePdfSaveState,
-                    onScanDocument = ::launchDocumentScanner,
+                    onScanDocument = { launchDocumentScanner(ScannerRequestMode.INITIAL_SCAN) },
+                    onAddGooglePages = { launchDocumentScanner(ScannerRequestMode.ADD_PAGES) },
+                    onAddCameraPages = { openContinuousCapture(true, DocumentAcquisitionMode.APPEND) },
+                    onAddFiles = { launchFileImport(DocumentAcquisitionMode.APPEND) },
+                    cleanSavedDocument = session.documentSession.libraryDocument != null && !session.needsSaveBeforeNewDocument,
                     onManualScan = { openContinuousCapture(singlePage = true) },
-                    onImportFiles = ::launchFileImport,
+                    onImportFiles = { launchFileImport(DocumentAcquisitionMode.REPLACE) },
                     onCancelImport = ::cancelImport,
-                    onSavePdf = ::choosePdfDestination,
+                    onSavePdf = { choosePdfDestination() },
+                    onExportWithQuality = ::choosePdfDestination,
                     onSaveSearchablePdf = ::saveSearchablePdf,
                     onSaveSearchablePdfWithLanguage = { selection, useAsDefault ->
                         saveSearchablePdf(resolveOcrOperation(selection, useAsDefault))
@@ -2123,15 +2136,17 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun openLibraryDocument(documentId: String, pageId: String? = null) {
+        if (!captureAllowed(DocumentAcquisitionMode.REPLACE)) return
+        val openingRevision = session.documentRevision
         lifecycleScope.launch {
             when (val opened = library.openDocument(documentId)) {
                 is LibraryResult.Success -> {
+                    if (session.documentRevision != openingRevision || !captureAllowed(DocumentAcquisitionMode.REPLACE)) return@launch
+                    if (!session.openLibraryDocument(opened.value.session, pageId)) return@launch
                     clearRecognizedText()
                     clearSearchablePdfSave()
                     clearNormalDocumentOperations()
-                    if (session.openLibraryDocument(opened.value.session, pageId) &&
-                        !session.hasActiveDocumentSessionLeases()
-                    ) {
+                    if (!session.hasActiveDocumentSessionLeases()) {
                         library.cleanupDocumentRevisions(documentId)
                     }
                 }
@@ -2186,6 +2201,7 @@ class MainActivity : FragmentActivity() {
         val lease = session.acquireDocumentSessionLease(documentSessionLeaseReleaseObserverForTest)
             ?: return
         val recognized = (ocrUiState as? OcrUiState.Success)?.result
+        val savingRevision = session.documentRevision
         lifecycleScope.launch {
             var openedDocumentId: String? = null
             try {
@@ -2201,10 +2217,10 @@ class MainActivity : FragmentActivity() {
                         recordReviewMilestone(ReviewMilestone.SAVED_TO_RME)
                         when (val opened = library.openDocument(saved.value.id)) {
                             is LibraryResult.Success -> {
-                                clearRecognizedText()
-                                clearSearchablePdfSave()
-                                clearNormalDocumentOperations()
-                                if (session.openLibraryDocument(opened.value.session)) {
+                                if (session.documentRevision == savingRevision && session.openLibraryDocument(opened.value.session)) {
+                                    clearRecognizedText()
+                                    clearSearchablePdfSave()
+                                    clearNormalDocumentOperations()
                                     openedDocumentId = saved.value.id
                                     if (android.os.Build.VERSION.SDK_INT >= 29 && ScanSyncCopies.eligible(lease.session) &&
                                         ScanSyncCopies.folder(this@MainActivity) != null
@@ -2215,7 +2231,7 @@ class MainActivity : FragmentActivity() {
                                             val filed = withContext(Dispatchers.IO) {
                                                 ScanSyncCopies.publish(this@MainActivity, saved.value.title, {
                                                     appLock.state.value.phase != AppLockPhase.LOCKED
-                                                }, documentId = saved.value.id) { uri -> writeNormalPdfToDestination(plan, uri) == PdfExportResult.Success }
+                                                }, documentId = saved.value.id) { uri -> writeNormalPdfToDestination(plan, uri, PdfQuality.ORIGINAL, 0) == PdfExportResult.Success }
                                             }
                                             if (!filed) android.widget.Toast.makeText(this@MainActivity, PrivacyR.string.sync_scan_copy_failed, android.widget.Toast.LENGTH_LONG).show()
                                         } finally { session.releaseDocumentSessionLease(copyLease) }
@@ -2324,6 +2340,11 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == EDIT_VIEWER_COPY) {
+            receiveViewerCopy(intent)
+            deliverPendingProtectedActions()
+            return
+        }
         val scan = intent.quickScan(this)
         if (scan != null) {
             requestQuickScan(scan)
@@ -2390,6 +2411,14 @@ class MainActivity : FragmentActivity() {
 
     private fun draftDecisionPending() = session.recovery?.let { it.prompt != DraftPrompt.NONE } == true
 
+    private fun receiveViewerCopy(request: Intent?) {
+        if (request?.action == EDIT_VIEWER_COPY) {
+            ViewerLibraryCopy.take(request.getStringExtra("ticket"))?.let {
+                protectedActions.enqueue(PendingProtectedAction.OpenViewerCopy(it))
+            }
+        }
+    }
+
     private fun deliverPendingProtectedActions() {
         if (appLock.state.value.phase == AppLockPhase.LOCKED || draftDecisionPending()) return
         while (true) {
@@ -2405,6 +2434,7 @@ class MainActivity : FragmentActivity() {
 
     private fun dispatchProtectedAction(action: PendingProtectedAction) {
         when (action) {
+            is PendingProtectedAction.OpenViewerCopy -> openLibraryDocument(action.documentId)
             is PendingProtectedAction.Scan -> openQuickScan(action.target)
             is PendingProtectedAction.ScannerResult -> handleScannerResult(
                 androidx.activity.result.ActivityResult(action.resultCode, action.data),
@@ -2509,9 +2539,10 @@ class MainActivity : FragmentActivity() {
         qr.open()
     }
 
-    internal fun openContinuousCapture(singlePage: Boolean = false) {
+    internal fun openContinuousCapture(singlePage: Boolean = false, mode: DocumentAcquisitionMode = DocumentAcquisitionMode.REPLACE) {
         if(appLock.state.value.phase==AppLockPhase.LOCKED||pdfText.state!=null||forms.state!=null||table.state!=null||receipt.state!=null||businessCard.state!=null||qr.state!=null||!continuousCapture.canOpen)return
-        val token=session.beginContinuousRequest()?:run {
+        if (!captureAllowed(mode)) return
+        val token=session.beginContinuousRequest(mode)?:run {
             if(session.documentPages.isEmpty()&&session.documentSession.directPdfSource!=null)
                 android.widget.Toast.makeText(this,R.string.continuous_pdf_only,android.widget.Toast.LENGTH_LONG).show()
             return
@@ -2548,8 +2579,9 @@ class MainActivity : FragmentActivity() {
                 if(!continuousCapture.transfer{session.completeContinuousRequest(token,capture.revision,input)}) {
                     cancelContinuousCapture()
                     android.widget.Toast.makeText(this@MainActivity,R.string.continuous_stale,android.widget.Toast.LENGTH_SHORT).show()
-                } else if (capture.singlePage) {
-                    openCapturedPageReviewWhenReady(capture.mode)
+                } else {
+                    cancelOcrOperation()
+                    if (capture.singlePage) openCapturedPageReviewWhenReady(capture.mode)
                 }
             } finally {if(continuousUseOwner==capture.owner){continuousUseJob=null;continuousUseOwner=null}}
         }
@@ -2680,8 +2712,20 @@ class MainActivity : FragmentActivity() {
         return if(undo)session.undoDocument()else session.redoDocument()
     }
 
-    private fun launchDocumentScanner() {
-        if (session.beginScannerRequest() == null) return
+    private fun captureAllowed(mode: DocumentAcquisitionMode): Boolean {
+        if (appLock.state.value.phase == AppLockPhase.LOCKED) return false
+        if (mode == DocumentAcquisitionMode.REPLACE && session.needsSaveBeforeNewDocument) {
+            session.screen = PageHarborScreen.ScanResult
+            android.widget.Toast.makeText(this, PrivacyR.string.scan_finish_edits_first, android.widget.Toast.LENGTH_LONG).show()
+            return false
+        }
+        return true
+    }
+
+    private fun launchDocumentScanner(request: ScannerRequestMode) {
+        val mode = if (request == ScannerRequestMode.ADD_PAGES) DocumentAcquisitionMode.APPEND else DocumentAcquisitionMode.REPLACE
+        if (!captureAllowed(mode) || session.beginScannerRequest(request) == null) return
+        val token = session.pendingScannerToken ?: return
         clearNormalDocumentOperations()
         val options = GmsDocumentScannerOptions.Builder()
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_BASE_WITH_FILTER)
@@ -2695,16 +2739,25 @@ class MainActivity : FragmentActivity() {
         GmsDocumentScanning.getClient(options)
             .getStartScanIntent(this)
             .addOnSuccessListener { intentSender ->
-                val request = IntentSenderRequest.Builder(intentSender).build()
-                scanLauncher.launch(request)
+                if (session.pendingScannerToken != token) return@addOnSuccessListener
+                if (isDestroyed || isFinishing || appLock.state.value.phase == AppLockPhase.LOCKED) {
+                    session.cancelScannerRequest()
+                } else {
+                    scanLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                }
             }
             .addOnFailureListener {
-                session.failScannerRequest()
+                if (session.pendingScannerToken == token) {
+                    session.failScannerRequest()
+                    if (!isDestroyed && appLock.state.value.phase != AppLockPhase.LOCKED) {
+                        android.widget.Toast.makeText(this, PrivacyR.string.home_scanner_error, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
     }
 
-    private fun launchFileImport() {
-        if (!session.beginImportRequest(DocumentImportOrigin.PICKER)) return
+    private fun launchFileImport(mode: DocumentAcquisitionMode) {
+        if (!captureAllowed(mode) || !session.beginImportRequest(DocumentImportOrigin.PICKER, mode)) return
         try {
             openDocumentsLauncher.launch(SUPPORTED_IMPORT_MIME_TYPES)
         } catch (_: ActivityNotFoundException) {
@@ -2767,7 +2820,7 @@ class MainActivity : FragmentActivity() {
             }
             consumeInboundActivityIntent()
             inboundIntentArrivedViaNewIntent = false
-            if (session.beginImportRequest(DocumentImportOrigin.INBOUND_SHARE)) {
+            if (captureAllowed(DocumentAcquisitionMode.REPLACE) && session.beginImportRequest(DocumentImportOrigin.INBOUND_SHARE, DocumentAcquisitionMode.REPLACE)) {
                 importCrop.close()
                 processImportedUris(
                     input.uris,
@@ -2841,10 +2894,13 @@ class MainActivity : FragmentActivity() {
             }
             when (result) {
                 is DocumentImportPreparationResult.Success -> {
-                    clearRecognizedText()
-                    clearSearchablePdfSave()
-                    clearNormalDocumentOperations()
+                    val previousRevision = session.documentRevision
                     session.completeImportRequest(result)
+                    if (session.documentRevision != previousRevision) {
+                        cancelOcrOperation()
+                        clearSearchablePdfSave()
+                        clearNormalDocumentOperations()
+                    }
                     val completed = session.importUiState as? org.synapseworks.pageharbor.document.importing.DocumentImportUiState.Completed
                     if (completed?.appended == false && session.documentPages.singleOrNull()?.supportsImportCrop() == true) {
                         val importedRevision = session.documentRevision
@@ -3090,16 +3146,23 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun clearRecognizedText() {
+    private fun cancelOcrOperation() {
+        // Retire the old operation token without clearing prefix-page OCR retained by an append.
         ocrOperationTracker.invalidate()
         ocrJob?.cancel()
         ocrJob = null
+    }
+
+    private fun clearRecognizedText() {
+        cancelOcrOperation()
         ocrUiState = clearedOcrState()
         session.lastOcrScript = null
         ocrSelectedPageIndex = 0
     }
 
-    private fun choosePdfDestination() {
+    private var exportQuality = PdfQuality.ORIGINAL
+
+    private fun choosePdfDestination(quality: PdfQuality = PdfQuality.read(this)) {
         if (pdfSaveState == PdfSaveState.ChoosingDestination || pdfSaveState == PdfSaveState.Saving) {
             return
         }
@@ -3116,6 +3179,7 @@ class MainActivity : FragmentActivity() {
 
         val operationId = normalPdfSaveOperationTracker.begin(session.documentRevision)
         pendingNormalPdfDestinationToken = operationId
+        exportQuality = quality
         pdfSaveState = PdfSaveState.ChoosingDestination
         try {
             val filename = getString(R.string.pdf_default_filename)
@@ -3970,6 +4034,8 @@ class MainActivity : FragmentActivity() {
             return
         }
         val plan = normalPdfExportPlan(lease.session)
+        val quality = PdfQuality.read(this)
+        val scanCount = lease.session.pages.takeIf { pages -> pages.all { it.fromScan } }?.size ?: 0
         val operationId = pdfShareOperationTracker.begin(session.documentRevision)
         pdfShareState = PdfShareState.Preparing
         pdfShareJob = lifecycleScope.launch {
@@ -3978,7 +4044,7 @@ class MainActivity : FragmentActivity() {
             try {
                 val preparationResult = withContext(Dispatchers.IO) {
                     val result = pdfSharePreparationOverride?.invoke(plan)
-                        ?: prepareNormalPdfForSharing(plan)
+                        ?: prepareNormalPdfForSharing(plan, quality, scanCount)
                     if (result is PdfSharePreparationResult.Ready) preparedOwner.set(result)
                     if (!pdfShareOperationTracker.isCurrentForCurrentDocument(operationId)) {
                         preparedOwner.getAndSet(null)?.let(::discardPreparedPdfShare)
@@ -4206,12 +4272,14 @@ class MainActivity : FragmentActivity() {
             return
         }
 
+        val quality = exportQuality
+        val scanCount = lease.session.pages.takeIf { pages -> pages.all { it.fromScan } }?.size ?: 0
         pdfSaveState = PdfSaveState.Saving
         normalPdfSaveJob = lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     normalPdfWriteOverride?.invoke(plan, destinationUri)
-                        ?: writeNormalPdfToDestination(plan, destinationUri)
+                        ?: writeNormalPdfToDestination(plan, destinationUri, quality, scanCount)
                 }
                 if (!normalPdfSaveOperationTracker.finishForCurrentDocument(operationId)) return@launch
                 pdfSaveState = when (result) {
@@ -4297,17 +4365,21 @@ class MainActivity : FragmentActivity() {
     private suspend fun writeNormalPdfToDestination(
         plan: NormalPdfExportPlan,
         destinationUri: Uri,
+        quality: PdfQuality,
+        scanCount: Int,
     ): PdfExportResult = when (plan) {
         is NormalPdfExportPlan.DirectScannerPdf -> {
             val source = plan.source ?: return PdfExportResult.SourceMissing
-            copyScannedPdf(source.toAndroidUri(), destinationUri)
+            withQualityCopy(source.toAndroidUri(), null, scanCount, quality) { uri -> copyScannedPdf(uri, destinationUri) }
         }
 
         is NormalPdfExportPlan.RecomposeFromPages -> when (
             val recomposed = recomposeNormalPdf(this@MainActivity, plan.pages)
         ) {
             is NormalPdfRecompositionResult.Ready -> try {
-                copyRecomposedPdf(recomposed.file, destinationUri)
+                withQualityCopy(Uri.fromFile(recomposed.file), plan.pages, plan.pages.size, quality) { uri ->
+                    copyScannedPdf(uri, destinationUri)
+                }
             } finally {
                 deleteNormalPdfRecomposition(recomposed.file)
             }
@@ -4320,21 +4392,25 @@ class MainActivity : FragmentActivity() {
 
     private suspend fun prepareNormalPdfForSharing(
         plan: NormalPdfExportPlan,
+        quality: PdfQuality,
+        scanCount: Int,
     ): PdfSharePreparationResult = when (plan) {
         is NormalPdfExportPlan.DirectScannerPdf -> {
             // A recovered PDF belongs to the editor. Its share must survive Save or Discard.
-            preparePdfForSharing(
-                this@MainActivity,
-                plan.source?.toAndroidUri(),
-                copyContentUri = plan.source?.ownership == DocumentResourceOwnership.RME_OWNED_TEMPORARY,
-            )
+            val source = plan.source ?: return PdfSharePreparationResult.SourceMissing
+            withQualityCopy(source.toAndroidUri(), null, scanCount, quality) { uri ->
+                preparePdfForSharing(this@MainActivity, uri,
+                    copyContentUri = source.ownership == DocumentResourceOwnership.RME_OWNED_TEMPORARY)
+            }
         }
 
         is NormalPdfExportPlan.RecomposeFromPages -> when (
             val recomposed = recomposeNormalPdf(this@MainActivity, plan.pages)
         ) {
             is NormalPdfRecompositionResult.Ready -> try {
-                preparePdfForSharing(this@MainActivity, Uri.fromFile(recomposed.file))
+                withQualityCopy(Uri.fromFile(recomposed.file), plan.pages, plan.pages.size, quality) { uri ->
+                    preparePdfForSharing(this@MainActivity, uri)
+                }
             } finally {
                 deleteNormalPdfRecomposition(recomposed.file)
             }
@@ -4343,6 +4419,17 @@ class MainActivity : FragmentActivity() {
             NormalPdfRecompositionResult.SourceTooLarge -> PdfSharePreparationResult.SourceTooLarge
             NormalPdfRecompositionResult.Failed -> PdfSharePreparationResult.Failed
         }
+    }
+
+    private suspend fun <T> withQualityCopy(
+        original: Uri, pages: List<org.synapseworks.pageharbor.document.NormalPdfPage>?,
+        count: Int, quality: PdfQuality, consume: suspend (Uri) -> T,
+    ): T {
+        val smaller = org.synapseworks.pageharbor.document.smallerScanPdf(this, original, pages, count, quality)
+        try {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            return consume(smaller?.let(Uri::fromFile) ?: original)
+        } finally { smaller?.delete() }
     }
 
     private fun copyScannedPdf(sourceUri: Uri, destinationUri: Uri): PdfExportResult {
@@ -4356,7 +4443,7 @@ class MainActivity : FragmentActivity() {
             return PdfExportResult.SourceMissing
         } catch (_: IllegalArgumentException) {
             return PdfExportResult.SourceMissing
-        }
+        } ?: return PdfExportResult.SourceMissing
 
         val destination = try {
             contentResolver.openOutputStream(destinationUri)
@@ -4374,34 +4461,6 @@ class MainActivity : FragmentActivity() {
             return PdfExportResult.DestinationUnavailable
         }
 
-        return copyPdfToDestination(source, destination)
-    }
-
-    private fun copyRecomposedPdf(sourceFile: java.io.File, destinationUri: Uri): PdfExportResult {
-        val source = try {
-            sourceFile.inputStream()
-        } catch (_: FileNotFoundException) {
-            null
-        } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
-            null
-        }
-        val destination = try {
-            contentResolver.openOutputStream(destinationUri)
-        } catch (_: FileNotFoundException) {
-            source.closeSafely()
-            return PdfExportResult.DestinationUnavailable
-        } catch (_: IOException) {
-            source.closeSafely()
-            return PdfExportResult.DestinationUnavailable
-        } catch (_: SecurityException) {
-            source.closeSafely()
-            return PdfExportResult.DestinationUnavailable
-        } catch (_: IllegalArgumentException) {
-            source.closeSafely()
-            return PdfExportResult.DestinationUnavailable
-        }
         return copyPdfToDestination(source, destination)
     }
 

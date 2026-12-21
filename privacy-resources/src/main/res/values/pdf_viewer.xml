@@ -1,0 +1,18 @@
+<resources>
+    <string name="viewer_title">PDF viewer</string>
+    <string name="viewer_position">Page %1$d of %2$d</string>
+    <string name="viewer_page">Page %1$d</string>
+    <string name="viewer_full">Full screen</string>
+    <string name="viewer_exit">Exit full screen</string>
+    <string name="viewer_zoom_in">Zoom in</string>
+    <string name="viewer_zoom_out">Zoom out</string>
+    <string name="viewer_save">Save to RME</string>
+    <string name="viewer_edit">Edit a copy</string>
+    <string name="viewer_saved">Saved to RME</string>
+    <string name="viewer_name">PDF copy</string>
+    <string name="viewer_error">This PDF could not be opened. Check access, file size and password protection.</string>
+    <string name="viewer_save_error">The copy could not be saved.</string>
+    <string name="viewer_unlock">Unlock PDF viewer</string>
+    <string name="viewer_close">Close</string>
+    <string name="viewer_preparing">Preparing copy…</string>
+</resources>

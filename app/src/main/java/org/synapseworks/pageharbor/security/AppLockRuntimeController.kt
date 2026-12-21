@@ -82,7 +82,7 @@ class AppLockRuntimeController(
         persistentState = loaded.getOrElse { AppLockPersistentState() }
         val coldStart = AppLockSessionPolicy.coldStart(persistentState.config)
         state = AppLockState(
-            phase = if (coldStart.isLocked) AppLockPhase.LOCKED else AppLockPhase.DISABLED,
+            phase = if (loaded.isFailure || coldStart.isLocked) AppLockPhase.LOCKED else AppLockPhase.DISABLED,
             config = persistentState.config,
             issue = if (loaded.isFailure) AppLockIssue.STORAGE_UNAVAILABLE else null,
         )
@@ -123,6 +123,7 @@ class AppLockRuntimeController(
     fun beginAuthentication(
         availability: AppLockAuthenticationAvailability,
     ): AppLockAuthenticationAttempt? {
+        if (state.issue == AppLockIssue.STORAGE_UNAVAILABLE && !refreshPolicy()) return null
         if (state.phase != AppLockPhase.LOCKED || state.activeAuthenticationAttempt != null) {
             return null
         }
@@ -208,7 +209,28 @@ class AppLockRuntimeController(
         }
     }
 
+    // Each Activity owns its own controller, but settings are shared. Never import another
+    // Activity's authentication. Keep the original background time when a timeout changes.
+    private fun refreshPolicy(): Boolean {
+        val latest = try {
+            stateStore.read()
+        } catch (_: Exception) {
+            state = lockedState(AppLockIssue.STORAGE_UNAVAILABLE)
+            return false
+        }
+        if (latest == persistentState && state.issue != AppLockIssue.STORAGE_UNAVAILABLE) return true
+        persistentState = latest
+        state = when {
+            !latest.config.enabled -> AppLockState(AppLockPhase.DISABLED, latest.config)
+            state.phase != AppLockPhase.UNLOCKED -> lockedState()
+            latest.config.autoLockTimeout == AutoLockTimeout.IMMEDIATELY -> lockedState()
+            else -> state.copy(config = latest.config, issue = null)
+        }
+        return true
+    }
+
     fun onAppForegrounded(elapsedRealtimeMillis: Long) {
+        if (!refreshPolicy()) return
         val backgroundedAt = backgroundedAtElapsedRealtimeMillis ?: return
         backgroundedAtElapsedRealtimeMillis = null
         if (

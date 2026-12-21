@@ -304,11 +304,11 @@ class BackBehaviorTest {
         }
 
         composeTestRule.onNodeWithText("Add").performClick()
-        composeTestRule.onNodeWithText("Add to document").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Add pages to Unsaved document").assertIsDisplayed()
         composeTestRule.runOnIdle { observedScreen = null }
         pressBack()
 
-        composeTestRule.onAllNodesWithText("Add to document").assertCountEquals(0)
+        composeTestRule.onAllNodesWithText("Add pages to Unsaved document").assertCountEquals(0)
         composeTestRule.onNodeWithText("Document").assertIsDisplayed()
         composeTestRule.runOnIdle { assertEquals(null, observedScreen) }
     }

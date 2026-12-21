@@ -265,7 +265,7 @@ class LibraryRepository internal constructor(
             LibraryPageSource(
                 persistentId = page.persistentId,
                 contentType = page.contentType,
-                sourceCategory = page.sourceCategory.name,
+                sourceCategory = if (page.fromScan) DocumentSourceCategory.SCAN.name else page.sourceCategory.name,
                 imageMetadata = page.imageMetadata,
                 rotation = page.rotation,
                 filter = page.filter,
@@ -373,6 +373,7 @@ class LibraryRepository internal constructor(
                 id = DocumentPageId(nextRuntimePageId.getAndIncrement()),
                 source = resource,
                 sourceCategory = DocumentSourceCategory.LIBRARY,
+                fromScan = page.sourceCategory == DocumentSourceCategory.SCAN.name,
                 contentType = page.contentType,
                 imageMetadata = DocumentImageMetadata(
                     sourceByteCount = page.sourceByteCount,

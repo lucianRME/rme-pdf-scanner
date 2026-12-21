@@ -98,6 +98,17 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+        <activity android:name=".viewer.PdfViewerActivity" android:exported="true"
+            android:launchMode="singleTask" android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.pdfviewer" android:theme="@style/Theme.PageHarbor">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+        <service android:name=".viewer.PdfDisplayService" android:exported="false"
+            android:isolatedProcess="true" android:process=":pdfdisplay" android:stopWithTask="true" />
         <activity android:name=".resourcepack.ResourcePackActivity" android:windowSoftInputMode="adjustResize" android:exported="false" android:theme="@style/Theme.PageHarbor" />
         <!-- Qualified local ARM64 bundle only; no exported coordinator or native parser. -->
         <activity android:name=".office.OfficeImportActivity" android:exported="false"

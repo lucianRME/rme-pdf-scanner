@@ -28,7 +28,7 @@ class CurvaturePublicationTest {
     }
     @Test fun staleAcquisitionAndDuplicatePublicationAreRejectedWithoutRetargeting() {
         val vm=PageHarborSessionViewModel();val p=page(1);vm.installDocumentSessionForTest(DocumentSession(listOf(p)));val original=vm.documentSession;val rev=vm.documentRevision
-        assertFalse(vm.applyCurvature(original,rev-1,replacement(p)));val capture=vm.beginContinuousRequest()!!
+        assertFalse(vm.applyCurvature(original,rev-1,replacement(p)));val capture=vm.beginContinuousRequest(DocumentAcquisitionMode.APPEND)!!
         assertFalse(vm.applyCurvature(original,rev,replacement(p)));vm.cancelContinuousRequest(capture)
         vm.ocrUiState=OcrUiState.Recognizing;assertTrue(vm.applyCurvature(original,rev,replacement(p)));assertEquals(OcrUiState.Idle,vm.ocrUiState)
         assertEquals(rev+1,vm.documentRevision);assertFalse(vm.applyCurvature(original,rev,replacement(p)));assertEquals(1,vm.documentPages.size)

@@ -138,6 +138,7 @@ data class DocumentPage(
     val adjustments: ManualImageAdjustments = ManualImageAdjustments(),
     val annotations: org.synapseworks.pageharbor.document.annotation.AnnotationLayer = org.synapseworks.pageharbor.document.annotation.AnnotationLayer.EMPTY,
     val paperSize: DocumentPaperSize? = null,
+    val fromScan: Boolean = sourceCategory == DocumentSourceCategory.SCAN,
 )
 
 /** Persistent identity attached only while a saved library document is open for editing. */

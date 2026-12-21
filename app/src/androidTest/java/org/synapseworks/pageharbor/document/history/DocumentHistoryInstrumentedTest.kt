@@ -42,7 +42,7 @@ class DocumentHistoryInstrumentedTest {
         val expected=org.synapseworks.pageharbor.document.batch.BatchDocumentCapture(v.documentRevision,v.documentSession)
         step{assertTrue(v.commitBatchEdit(expected,prepareBatchEdit(v.documentSession,setOf(10,20),BatchPageEdit(brightness=12)).session))}
         step{assertTrue(v.reorderPages(listOf(20,10)))};step{assertTrue(v.removePage(20))}
-        step{val t=v.beginContinuousRequest()!!;assertTrue(v.completeContinuousRequest(t,v.documentRevision,DocumentAcquisitionInput(listOf(AcquiredDocumentPage(AcquiredResource(c.source.reference,c.source.ownership,c.source.ownedTemporaryFile),DocumentSourceCategory.SCAN,"image/jpeg",c.imageMetadata)))))}
+        step{val t=v.beginContinuousRequest(DocumentAcquisitionMode.APPEND)!!;assertTrue(v.completeContinuousRequest(t,v.documentRevision,DocumentAcquisitionInput(listOf(AcquiredDocumentPage(AcquiredResource(c.source.reference,c.source.ownership,c.source.ownedTemporaryFile),DocumentSourceCategory.SCAN,"image/jpeg",c.imageMetadata)))))}
         val split=BookTestFixtures.prepare(app,v.documentSession,0,BookSplitLine(.5f,.5f))
         var curve:CurvatureFixtures.Prepared?=null
         try{step{assertTrue(v.applyBookSplit(v.documentSession,v.documentRevision,listOf(split.replacement)))}

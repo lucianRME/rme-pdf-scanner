@@ -1,0 +1,17 @@
+<resources>
+    <string name="scan_new_document">Scanează un document nou</string>
+    <string name="scan_camera">Cameră</string>
+    <string name="scan_independent">Începe un document separat.</string>
+    <string name="scan_unsaved_document">Document nesalvat</string>
+    <string name="scan_add_target">Adaugă pagini la %1$s</string>
+    <string name="scan_finish_edits_first">Salvează sau renunță la modificările curente înainte de a începe un document nou.</string>
+    <string name="capture_add_scan">Scanează pagini</string>
+    <string name="google_auto_scan">Scanare automată Google</string>
+    <string name="document_add_pages_description">Scanează pagini suplimentare în acest document.</string>
+    <string name="document_add_files_description">Importă pagini PDF sau imagini de pe acest dispozitiv.</string>
+    <string name="import_add_files_action">Adaugă fișiere</string>
+    <string name="document_action_add">Adaugă</string>
+    <string name="scan_action">Scanează</string>
+    <string name="google_scan_controls">Folosește comenzile camerei Google</string>
+    <string name="home_scanner_error">Scanerul de documente nu a putut fi deschis.</string>
+</resources>

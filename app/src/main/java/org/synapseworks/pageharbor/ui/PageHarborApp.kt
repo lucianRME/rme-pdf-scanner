@@ -1,5 +1,7 @@
 package org.synapseworks.pageharbor.ui
 
+import org.synapseworks.pageharbor.document.PdfQuality
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import org.synapseworks.pageharbor.image.ManualImageAdjustments
@@ -193,8 +195,13 @@ fun PageHarborApp(
     searchablePdfSaveState: SearchablePdfSaveState = SearchablePdfSaveState.Idle,
     onScanDocument: () -> Unit = {},
     onManualScan: () -> Unit = {},
+    onAddGooglePages: () -> Unit = {},
+    onAddCameraPages: () -> Unit = {},
+    onAddFiles: () -> Unit = {},
+    cleanSavedDocument: Boolean = false,
     onImportFiles: () -> Unit = {},
     onCancelImport: () -> Unit = {},
+    onExportWithQuality: (PdfQuality) -> Unit = {},
     onSavePdf: () -> Unit = {},
     onSaveSearchablePdf: () -> Unit = {},
     onSaveSearchablePdfWithLanguage: ((OcrOperationSelection, Boolean) -> Unit)? = null,
@@ -352,7 +359,7 @@ fun PageHarborApp(
         var pageToolsRequestId by rememberSaveable { mutableLongStateOf(0L) }
         var backupEncryption by remember { mutableStateOf(BackupEncryptionUiState()) }
         val scanCancelledMessage = stringResource(R.string.home_scan_cancelled)
-        val scannerErrorMessage = stringResource(R.string.home_scanner_error)
+        val scannerErrorMessage = stringResource(PrivacyR.string.home_scanner_error)
         val pdfCancelledMessage = stringResource(R.string.editor_export_cancelled)
         val pdfSourceMissingMessage = stringResource(R.string.pdf_save_source_missing)
         val sourceTooLargeMessage = stringResource(R.string.document_source_too_large)
@@ -874,6 +881,7 @@ fun PageHarborApp(
             onOpenDocx = onOpenDocx,
             onOpenWorkflows = onOpenWorkflows,
             onSavePdf = onSavePdf,
+            onExportWithQuality = onExportWithQuality,
             onSaveSearchablePdf = {
                 if (onSaveSearchablePdfWithLanguage != null) {
                     ocrOperationPrompt = OcrOperationPrompt.SEARCHABLE_PDF
@@ -902,8 +910,12 @@ fun PageHarborApp(
                 if (libraryDocument != null) onOpenOcrReview()
                 else navigateTo(PageHarborScreen.OcrResult)
             },
-            onManualScan = onManualScan,
-            onImportFiles = onImportFiles,
+            onManualScan = onAddCameraPages,
+            onImportFiles = onAddFiles,
+            onAddGooglePages = onAddGooglePages,
+            onNewCamera = onManualScan,
+            onNewGoogle = onScanDocument,
+            cleanSavedDocument = cleanSavedDocument,
             onCancelImport = onCancelImport,
             onDiscard = { navigateTo(PageHarborScreen.Home); onClearScanResult() },
         )

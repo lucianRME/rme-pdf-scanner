@@ -2,7 +2,7 @@
 
 **Scan paper, search the text and redact sensitive details on Android.** RME processes documents on your phone. No ads, no account and no `INTERNET` permission.
 
-**[Get it on Google Play](https://play.google.com/store/apps/details?id=org.synapseworks.pageharbor&referrer=utm_source%3Dgithub%26utm_medium%3Dreadme%26utm_campaign%3Drme_190)** · **[Download the signed APK](https://github.com/lucianRME/rme-pdf-scanner/releases/latest)** · [What’s new in 1.9.0](docs/releases/v1.9.0.md) · [Privacy](#privacy) · [Build from source](#open-source-and-development)
+**[Get it on Google Play](https://play.google.com/store/apps/details?id=org.synapseworks.pageharbor&referrer=utm_source%3Dgithub%26utm_medium%3Dreadme%26utm_campaign%3Drme_191)** · **[Download the signed APK](https://github.com/lucianRME/rme-pdf-scanner/releases/latest)** · [What’s new in 1.9.1](docs/releases/v1.9.1.md) · [Privacy](#privacy) · [Build from source](#open-source-and-development)
 
 ## Search and redact
 
@@ -65,7 +65,7 @@ Automatic filing is optional. Copies in Downloads sit outside the app lock. You 
 
 ## Install
 
-The current stable GitHub release is **[v1.9.0 (24)](https://github.com/lucianRME/rme-pdf-scanner/releases/tag/v1.9.0)**. Download the signed APK and checksum there or use Obtainium. Version 1.9.0 is also available on Google Play. See the [release notes and verification](docs/releases/v1.9.0.md).
+The current stable GitHub release is **[v1.9.1 (25)](https://github.com/lucianRME/rme-pdf-scanner/releases/tag/v1.9.1)**. Download the signed APK and checksum there or use Obtainium. See the [release notes and verification](docs/releases/v1.9.1.md).
 
 <p>
   <a href="https://play.google.com/store/apps/details?id=org.synapseworks.pageharbor&amp;referrer=utm_source%3Dgithub%26utm_medium%3Dreadme%26utm_campaign%3Drme_190"><img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" alt="Get RME PDF Scanner on Google Play" width="161"></a>
@@ -75,7 +75,7 @@ The current stable GitHub release is **[v1.9.0 (24)](https://github.com/lucianRM
 
 ### Install or update with Obtainium
 
-Already using the GitHub APK? Open RME in Obtainium and check for updates. For **1.9.0 (24)**, the installable file is `rme-pdf-scanner-v1.9.0.apk`. If you installed RME through Google Play, update it through Play to keep your existing library in place.
+Already using the GitHub APK? Open RME in Obtainium and check for updates. For **1.9.1 (25)**, the installable file is `rme-pdf-scanner-v1.9.1.apk`. If you installed RME through Google Play, update it through Play to keep your existing library in place.
 
 For a first installation, install [Obtainium](https://obtainium.imranr.dev/) on Android and tap the **Get it on Obtainium** badge above. You can also add RME manually.
 

@@ -131,10 +131,87 @@ class AppLockRuntimeControllerTest {
         assertNull(store.state.config.enabled.takeIf { it })
     }
 
+    @Test
+    fun retainedViewerUsesNewImmediatePolicyBeforeReturningFromRecents() {
+        val store = MemoryStore()
+        val main = AppLockRuntimeController(store)
+        main.setup(AutoLockTimeout.ONE_MINUTE, AppLockAuthenticationAvailability.AVAILABLE)
+        val viewer = AppLockRuntimeController(store)
+        unlock(viewer)
+        viewer.onAppBackgrounded(100L)
+        assertEquals(AppLockAuthenticatedChangeResult.APPLIED,
+            main.setAutoLockTimeoutAfterAuthentication(AutoLockTimeout.IMMEDIATELY))
+        viewer.onAppForegrounded(101L)
+        assertEquals(AppLockPhase.LOCKED, viewer.state.phase)
+        assertEquals(AutoLockTimeout.IMMEDIATELY, viewer.state.config.autoLockTimeout)
+        assertFalse(viewer.state.hasAuthenticatedSession)
+        unlock(viewer)
+        viewer.onAppBackgrounded(110L)
+        assertEquals(AppLockPhase.LOCKED, viewer.state.phase)
+    }
+
+    @Test
+    fun retainedViewerObservesEnablingAndDisablingInMainActivity() {
+        val store = MemoryStore()
+        val viewer = AppLockRuntimeController(store)
+        val main = AppLockRuntimeController(store)
+        viewer.onAppBackgrounded(0L)
+        main.setup(AutoLockTimeout.FIVE_MINUTES, AppLockAuthenticationAvailability.AVAILABLE)
+        viewer.onAppForegrounded(1L)
+        assertEquals(AppLockPhase.LOCKED, viewer.state.phase)
+        val attempt = checkNotNull(viewer.beginAuthentication(AppLockAuthenticationAvailability.AVAILABLE))
+        main.disableAfterAuthentication()
+        viewer.onAppForegrounded(2L)
+        assertEquals(AppLockPhase.DISABLED, viewer.state.phase)
+        assertFalse(viewer.onAuthenticationResult(attempt.id, AppLockAuthenticationResult.Success))
+    }
+
+    @Test
+    fun retainedViewerKeepsUnchangedGraceAndUsesOriginalTimeForShorterTimeout() {
+        val store = MemoryStore()
+        val main = AppLockRuntimeController(store)
+        main.setup(AutoLockTimeout.FIVE_MINUTES, AppLockAuthenticationAvailability.AVAILABLE)
+        val viewer = AppLockRuntimeController(store)
+        unlock(viewer)
+        viewer.onAppBackgrounded(10L)
+        viewer.onAppForegrounded(60_010L)
+        assertEquals(AppLockPhase.UNLOCKED, viewer.state.phase)
+        viewer.onAppBackgrounded(70_000L)
+        main.setAutoLockTimeoutAfterAuthentication(AutoLockTimeout.ONE_MINUTE)
+        viewer.onAppForegrounded(130_000L)
+        assertEquals(AppLockPhase.LOCKED, viewer.state.phase)
+    }
+
+    @Test
+    fun retainedViewerRejectsAnUnavailablePolicyAndStalePrompt() {
+        val store = MemoryStore(AppLockPersistentState(AppLockConfig(enabled = true)))
+        val viewer = AppLockRuntimeController(store)
+        val prompt = checkNotNull(viewer.beginAuthentication(AppLockAuthenticationAvailability.AVAILABLE))
+        store.unreadable = true
+        viewer.onAppForegrounded(1L)
+        assertEquals(AppLockPhase.LOCKED, viewer.state.phase)
+        assertEquals(AppLockIssue.STORAGE_UNAVAILABLE, viewer.state.issue)
+        assertFalse(viewer.onAuthenticationResult(prompt.id, AppLockAuthenticationResult.Success))
+        store.unreadable = false
+        viewer.onAppForegrounded(2L)
+        assertEquals(AppLockPhase.LOCKED, viewer.state.phase)
+        unlock(viewer)
+    }
+
+    private fun unlock(controller: AppLockRuntimeController) {
+        val attempt = checkNotNull(controller.beginAuthentication(AppLockAuthenticationAvailability.AVAILABLE))
+        assertTrue(controller.onAuthenticationResult(attempt.id, AppLockAuthenticationResult.Success))
+        assertEquals(AppLockPhase.UNLOCKED, controller.state.phase)
+    }
+
     private class MemoryStore(
         var state: AppLockPersistentState = AppLockPersistentState(),
     ) : AppLockStateStore {
-        override fun read(): AppLockPersistentState = state
+        var unreadable = false
+        override fun read(): AppLockPersistentState {
+            check(!unreadable)
+            return state
+        }
         override fun write(state: AppLockPersistentState) {
             this.state = state
         }

@@ -159,15 +159,6 @@ val productionPlayTaskRequested = requestedTaskNames.any { taskName ->
 }
 val productionSigningAuthorized = productionSigningOptedIn && productionPlayTaskRequested
 
-// Only direct distribution and its development previews include voluntary support.
-// Default every other build (including new Play verification profiles) to no links.
-val donationBuildTypes = buildSet {
-    add("githubRelease")
-    add("debug")
-    // The catalog and license probes reuse the isolated phase2Test ID.
-    if (!foundingPlayProbe) add("phase2Test")
-}
-
 fun runGitCommand(vararg args: String): String? {
     if (!rootProject.layout.projectDirectory.file(".git").asFile.exists()) return null
 
@@ -202,8 +193,8 @@ android {
         buildConfigField("String", "SYNC_SIGNER_SHA256", "\"\"")
         minSdk = 26
         targetSdk = 36
-        versionCode = 24
-        versionName = "1.9.0"
+        versionCode = 25
+        versionName = "1.9.1"
 
         // Gradle generates the test manifest's instrumentation entry. Explicit
         // SDK runner builds are synthetic tests only; the default stays AndroidX.
@@ -359,15 +350,6 @@ android {
             buildConfigField("String", "BUILD_TYPE_LABEL", "\"releaseVerification\"")
             buildConfigField("boolean", "SHOW_BUILD_DETAILS", "true")
         }
-    }
-
-    buildTypes.forEach { type ->
-        val source = if (type.name in donationBuildTypes) "withDonations" else "withoutDonations"
-        sourceSets.getByName(type.name).kotlin.directories.add("src/$source/java")
-    }
-
-    if (testBuildType in donationBuildTypes) {
-        sourceSets.getByName("androidTest").kotlin.directories.add("src/withDonationsAndroidTest/java")
     }
 
     for (name in listOf("m36PackSmoke", "m36PackR8")) {
@@ -568,9 +550,6 @@ tasks.matching { it.name == "assembleRelease" }.configureEach {
 }
 
 dependencies {
-    for (type in donationBuildTypes) {
-        add("${type}Implementation", project(":donation-resources"))
-    }
     constraints {
         implementation("com.google.guava:guava:33.7.2-android") {
             because("Use the Android release containing the GHSA-xxph-c9ww-hj94 fix")
@@ -654,62 +633,75 @@ abstract class QuietPdfBoxFactory : com.android.build.api.instrumentation.AsmCla
 // assets (OCR dictionaries and test documents can contain ordinary payment words).
 object DistributionCheck {
     private val destinations = setOf(
-        "github.com/sponsors/lucianRME", "revolut.me/lirimie",
-        "paypal.me/LucianIrimie", "/donate/",
+        "github.com/sponsors/", "revolut.me/", "paypal.me/", "paypal.com/donate",
+        "paypal.com/paypalme/", "synapseworks.org/donate", "/donate/", "/rme-pdf-scanner/donate",
     )
     private val identifiers = setOf(
         "more_donate_title", "more_donate_description", "donation_title", "donation_description",
         "donation_website", "donate_no_browser", "donation_copy", "donation_close",
         "donation_github", "donation_revolut", "donation_paypal",
     )
-    private const val legacyDonationPath = "/rme-pdf-scanner/donate/"
     private val markers = destinations + identifiers + setOf(
-        legacyDonationPath,
         "org/synapseworks/pageharbor/support/Donation", "org/synapseworks/pageharbor/donations/",
-        "Support RME PDF Scanner", "View donation page",
+        "Support RME PDF Scanner", "View donation page", "Tip the developer", "Susține RME PDF Scanner",
     )
 
-    fun verify(file: File, github: Boolean) {
+    private fun encoded(values: Set<String>) = values.flatMap { value ->
+        listOf(Charsets.UTF_8, Charsets.UTF_16LE).map { charset ->
+            value to value.toByteArray(charset).toString(Charsets.ISO_8859_1).lowercase()
+        }
+    }
+    private val compiledPatterns = encoded(markers)
+    private val assetPatterns = encoded(destinations)
+
+    fun verify(file: File) {
         val found = mutableSetOf<String>()
         ZipFile(file).use { zip ->
+            val buffer = ByteArray(512 * 1024)
             for (entry in zip.entries()) {
-                val name = entry.name
-                if (!name.endsWith(".dex") && !name.endsWith("resources.arsc") &&
-                    !name.endsWith("resources.pb") && !name.endsWith("AndroidManifest.xml")) continue
-                // Resource strings may be UTF-8 or UTF-16LE. Markers are ASCII.
-                val content = zip.getInputStream(entry).use { it.readBytes() }
-                    .toString(Charsets.ISO_8859_1).replace("\u0000", "")
-                markers.filterTo(found) { it in content }
+                val name = "/" + entry.name
+                val compiled = name.endsWith(".dex") || name.endsWith("resources.arsc") ||
+                    name.endsWith("resources.pb") || name.endsWith("AndroidManifest.xml")
+                if (!compiled && "/assets/" !in name && "/res/" !in name) continue
+                // Stream model assets. Check payment links but allow ordinary OCR vocabulary.
+                val patterns = if (compiled) compiledPatterns else assetPatterns
+                val overlap = patterns.maxOf { it.second.length } - 1
+                zip.getInputStream(entry).use { input ->
+                    var tail = ""
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        val raw = tail + String(buffer, 0, count, Charsets.ISO_8859_1)
+                        val text = raw.lowercase()
+                        for ((marker, bytes) in patterns) if (bytes in text) found.add(marker)
+                        tail = raw.takeLast(overlap)
+                    }
+                }
             }
         }
-        if (github) {
-            check(legacyDonationPath !in found) { "Legacy donation URL in ${file.name}" }
-            val missing = (destinations + identifiers) - found
-            check(missing.isEmpty()) { "GitHub support missing from ${file.name}: $missing" }
-        } else {
-            check(found.isEmpty()) { "Forbidden donation markers in ${file.name}: $found" }
-        }
-        println("Distribution verified: ${file.name} (donations=$github)")
+        check(found.isEmpty()) { "Forbidden donation markers in ${file.name}: $found" }
+        println("Distribution verified: ${file.name} (donations=false)")
     }
 }
 
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
-    // Keep this expectation independent of the source-set allowlist. It must
-    // catch a mistaken dependency or code moved back to main, including on CI.
-    val type = variant.buildType
-    if (type != "debug" && !(type == "phase2Test" && !foundingPlayProbe)) {
-        val github = type == "githubRelease"
-        val suffix = variant.name.replaceFirstChar { it.uppercase() }
-        val apkFolder = variant.artifacts.get(SingleArtifact.APK)
-        val bundle = variant.artifacts.get(SingleArtifact.BUNDLE)
-        tasks.configureEach {
-            when (name) {
-                "bundle$suffix" -> doLast { DistributionCheck.verify(bundle.get().asFile, github) }
-                "assemble$suffix" -> doLast {
-                    val files = apkFolder.get().asFile.listFiles { f -> f.extension == "apk" }
-                    check(!files.isNullOrEmpty()) { "No APK found for $suffix" }
-                    files.forEach { DistributionCheck.verify(it, github) }
-                }
+    // No distribution, including debug and review builds, may ship donation actions.
+    val suffix = variant.name.replaceFirstChar { it.uppercase() }
+    val apkFolder = variant.artifacts.get(SingleArtifact.APK)
+    val bundle = variant.artifacts.get(SingleArtifact.BUNDLE)
+    tasks.configureEach {
+        when (name) {
+            "bundle$suffix" -> doLast { DistributionCheck.verify(bundle.get().asFile) }
+            "package${suffix}Bundle" -> doLast {
+                // Unsigned Play qualification calls this task directly.
+                val bundles = outputs.files.asFileTree.files.filter { it.extension == "aab" }
+                check(bundles.isNotEmpty()) { "No AAB found for $suffix" }
+                bundles.forEach { DistributionCheck.verify(it) }
+            }
+            "package$suffix", "assemble$suffix" -> doLast {
+                val files = apkFolder.get().asFile.listFiles { f -> f.extension == "apk" }
+                check(!files.isNullOrEmpty()) { "No APK found for $suffix" }
+                files.forEach { DistributionCheck.verify(it) }
             }
         }
     }

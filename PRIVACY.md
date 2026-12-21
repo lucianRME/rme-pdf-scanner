@@ -1,6 +1,6 @@
 # RME: Private PDF Scanner Privacy Policy
 
-Updated 16 December 2026 for version 1.9.0
+Updated 21 December 2026 for version 1.9.1
 
 RME: Private PDF Scanner is an Android document scanner published by SynapseWorks. This policy describes the
 `org.synapseworks.pageharbor` application, version `1.0.0` and later versions that retain the
@@ -70,11 +70,13 @@ Related-document suggestions, reminders and OCR search use on-device data. Optio
 
 Search and redact works on a separate copy. OCR can miss content and corrected text can lack reliable positions. The safety margin can also cover nearby words or images. Check the image on each page, including adjacent content, and add manual masks before sharing. Only the blacked-out regions are removed in the image-only PDF. Original files, the library, existing exports and backups keep their previous contents.
 
-### Optional support links
+### Opening PDFs from other apps
 
-For version 1.9.0, donations are available only on the website and through **More → Donate** in the GitHub distribution. The Google Play app has no donation entry, payment links or donation page link. Feedback, privacy information and rating the app remain available in both distributions. All document tools are free.
+When you choose RME to open a PDF, the reader uses the access granted by the sending app. Reading takes place on your device. Viewing alone does not add the PDF to your library. Choose **Save to RME** or **Edit a copy** to keep a local copy.
 
-Choosing a provider or the donation page opens a public HTTPS link in a compatible app or browser. The support page can use the app language. Scanner includes no scan, OCR text, account details or payment identifier in these links. The external service may receive your IP address and use cookies or an existing login. Its privacy terms apply. If you choose **Copy link**, Android receives the public URL on the clipboard. Scanner does not process payments, read your payment details or unlock features for donations.
+### Donations
+
+Version 1.9.1 has no in-app donation controls or payment links in either distribution. All document tools remain free.
 
 ## Google ML Kit and Google Play services
 

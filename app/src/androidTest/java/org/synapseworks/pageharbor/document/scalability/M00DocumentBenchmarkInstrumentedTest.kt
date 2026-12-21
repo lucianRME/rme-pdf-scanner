@@ -208,7 +208,7 @@ class M00DocumentBenchmarkInstrumentedTest {
             val before = session.documentPages
             val importRoot = File(context.cacheDir, "document-imports")
             val filesBefore = importRoot.listFiles().orEmpty().map { it.name }.toSet()
-            assertTrue(session.beginImportRequest(DocumentImportOrigin.PICKER))
+            assertTrue(session.beginImportRequest(DocumentImportOrigin.PICKER, DocumentAcquisitionMode.APPEND))
             val lowSpace = DocumentImportProcessor(context, availableStorageBytes = { 0L }) { resource ->
                 session.registerPendingAcquisitionResources(listOf(resource)) == PendingResourceRegistrationResult.Registered
             }.prepare(listOf(sourceUri), DocumentSourceCategory.SELECTED_IMAGE, session.remainingImportPageCapacity())
@@ -217,7 +217,7 @@ class M00DocumentBenchmarkInstrumentedTest {
             assertEquals(before, session.documentPages)
             assertEquals(filesBefore, importRoot.listFiles().orEmpty().map { it.name }.toSet())
 
-            assertTrue(session.beginImportRequest(DocumentImportOrigin.PICKER))
+            assertTrue(session.beginImportRequest(DocumentImportOrigin.PICKER, DocumentAcquisitionMode.APPEND))
             try {
                 importer.prepare(listOf(sourceUri), DocumentSourceCategory.SELECTED_IMAGE, session.remainingImportPageCapacity(),
                     DocumentImportProgressListener { _, _, preparedPages -> if (preparedPages >= 1) throw CancellationException("Synthetic interruption") })

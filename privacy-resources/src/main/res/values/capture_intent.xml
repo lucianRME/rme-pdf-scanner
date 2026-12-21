@@ -1,0 +1,17 @@
+<resources>
+    <string name="scan_new_document">Scan new document</string>
+    <string name="scan_camera">Camera</string>
+    <string name="scan_independent">Start a separate document.</string>
+    <string name="scan_unsaved_document">Unsaved document</string>
+    <string name="scan_add_target">Add pages to %1$s</string>
+    <string name="scan_finish_edits_first">Save or discard your current edits before starting a new document.</string>
+    <string name="capture_add_scan">Scan pages</string>
+    <string name="google_auto_scan">Google auto scan</string>
+    <string name="google_scan_controls">Uses Google’s camera controls</string>
+    <string name="document_add_pages_description">Scan more pages into this document.</string>
+    <string name="document_add_files_description">Import PDF or image pages from this device.</string>
+    <string name="import_add_files_action">Add files</string>
+    <string name="document_action_add">Add</string>
+    <string name="scan_action">Scan</string>
+    <string name="home_scanner_error">Document scanner could not be opened.</string>
+</resources>

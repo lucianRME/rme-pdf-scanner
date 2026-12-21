@@ -116,6 +116,8 @@ class ProtectedActionQueueViewModel : ViewModel() {
 }
 
 internal sealed interface PendingProtectedAction {
+    data class OpenViewerCopy(val documentId: String) : PendingProtectedAction
+
     data class Scan(val target: QuickScan) : PendingProtectedAction
 
     data class ScannerResult(val resultCode: Int, val data: Intent?) : PendingProtectedAction

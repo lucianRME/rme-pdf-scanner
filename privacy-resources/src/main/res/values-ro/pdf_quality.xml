@@ -1,0 +1,10 @@
+<resources>
+    <string name="pdf_quality">Calitate PDF</string>
+    <string name="pdf_quality_original">Originală</string>
+    <string name="pdf_quality_balanced">Echilibrată (recomandată)</string>
+    <string name="pdf_quality_small">Mică</string>
+    <string name="pdf_quality_very_small">Foarte mică</string>
+    <string name="pdf_quality_help">Fișierele PDF mai mici pot pierde detalii fine. Setarea se aplică la exportul și partajarea PDF obișnuite. Originalele editabile din bibliotecă își păstrează calitatea.</string>
+    <string name="pdf_quality_override">Exportă cu altă calitate…</string>
+    <string name="pdf_quality_once">Alege calitatea doar pentru acest export.</string>
+</resources>
