@@ -104,3 +104,12 @@ Agents must not add any of the following without explicit approval from the repo
 - The Android `INTERNET` permission
 - Cloud-provider SDKs
 - Any change that weakens the project's privacy guarantees
+
+## Definition of done for features and fixes
+
+- Before implementation, define measurable technical criteria and user acceptance scenarios. For each scenario specify setup, actions and the expected observable outcome.
+- Ship tests with every new or changed feature. Cover both internal correctness and real user outcomes. Select applicable unit, integration, UI, end-to-end, visual, compatibility and upgrade checks. Include invalid input, interruptions, cancellation, recovery and existing workflows at risk.
+- Automate every feasible scenario. For checks requiring people or hardware, document repeatable steps, fixtures, target environments and pass criteria. Record actual human acceptance results separately from automation. Use synthetic data only.
+- For each defect, add a regression test that fails before the fix and passes afterwards where feasible. Otherwise explain the limitation and retain a manual regression case.
+- At handoff and for each release candidate, map each required criterion to its test, build, environment, evidence and result. Use PASS (observed match), FAIL (observed mismatch), BLOCKED (state the obstacle) or NOT TESTED (no run). Explain omissions and next steps. A feature is complete and fully validated only when all required technical and user acceptance checks pass.
+- Example: on a fixed phone compare edge markers in the preview with the saved capture before document cropping. Then check page boundaries, legibility and page order through the editor and exported PDF. Test CameraX and Google Auto Scan separately where supported.
