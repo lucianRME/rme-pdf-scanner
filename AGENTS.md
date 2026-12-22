@@ -105,6 +105,12 @@ Agents must not add any of the following without explicit approval from the repo
 - Cloud-provider SDKs
 - Any change that weakens the project's privacy guarantees
 
+## Reuse first, build only what is missing
+
+- Before implementing a feature, fix, test or benchmark, check existing project code and tests, platform APIs, maintained libraries, tools and datasets. Keep the search proportional to the change.
+- Verify fit against acceptance criteria, licensing, supported platforms, privacy, security, maintenance cost and project restrictions. Prefer the simplest suitable option. Reuse does not override dependency or permission approvals.
+- Implement only uncovered behavior and necessary integration. In the change summary, briefly identify what was reused and why any custom work was needed. Verify the integrated result with technical and user acceptance tests.
+
 ## Definition of done for features and fixes
 
 - Before implementation, define measurable technical criteria and user acceptance scenarios. For each scenario specify setup, actions and the expected observable outcome.
