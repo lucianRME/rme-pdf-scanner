@@ -20,13 +20,14 @@ internal data class ReceiptExtraction(val source: String, val rows: List<Receipt
 internal object ReceiptParser {
     // Match compound labels before TOTAL. A tax summary is not the amount paid.
     private val moneyLabels = listOf(
-        ReceiptField.SUBTOTAL to "sub\\s*total",
-        ReceiptField.TAX to "(?:total\\s+)?(?:tax|vat|tva)(?:\\s+total)?",
-        ReceiptField.CHANGE to "change(?:\\s+due)?|rest",
+        ReceiptField.SUBTOTAL to """sub[\s-]*total|total\s+(?:f[aă]r[aă]\s+tva|excl\.?\s+vat)""",
+        ReceiptField.TAX to """(?:total\s+)?(?:tax|vat|tva)(?:\s+total)?""",
+        ReceiptField.CHANGE to """change(?:\s+due)?|rest(?:\s+de\s+dat)?""",
         ReceiptField.DISCOUNT to "discount|reducere|reduceri",
         ReceiptField.REFUND to "refund|retur|rambursare",
-        ReceiptField.TENDER to "cash(?:\\s+tendered)?|tender(?:ed)?|card|paid|numerar|plată\\s+card|plata\\s+card",
-        ReceiptField.TOTAL to "grand\\s+total|total(?:\\s+(?:due|de\\s+plat[ăa]))?|amount\\s+due|de\\s+plat[ăa]",
+        ReceiptField.TENDER to """cash(?:\s+tendered)?|tender(?:ed)?|paid|numerar|plat[ăa]\s+card""",
+        ReceiptField.TENDER to """card(?:\s+bancar)?|(?:credit|debit)\s+card|visa\s+debit|contactless""",
+        ReceiptField.TOTAL to """grand\s+total|total(?:\s+(?:due|inc\.?\s+vat|cu\s+tva|de\s+plat[ăa]))?|amount\s+(?:due|payable)|(?:sum[ăa]\s+)?de\s+plat[ăa]""",
     ).map { (field, label) -> field to Regex("^(?:$label)\\b\\s*:?\\s*", RegexOption.IGNORE_CASE) }
     private val merchantLabel = Regex("^(merchant|store|comerciant|magazin)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
     private val datePattern = Regex("(?<![0-9])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}([./-])[0-9]{1,2}\\1[0-9]{4})(?![0-9])")
@@ -35,6 +36,8 @@ internal object ReceiptParser {
     private val currencyPattern = Regex("(?<![\\p{L}])(?:EUR|USD|GBP|CAD|AUD|RON|LEI|CHF|US\\$|CA\\$|AU\\$)(?![\\p{L}])|[€£$]", RegexOption.IGNORE_CASE)
     private val leader = Regex("^\\.{2,}\\s*")
     private val taxRate = Regex("^@?\\s*[0-9]{1,2}(?:[.,][0-9]{1,2})?\\s*%\\s*:?\\s*")
+    private val cardLabel = Regex("card|visa|contactless", RegexOption.IGNORE_CASE)
+    private val cardSuffix = Regex("""[0-9]{4}""")
     private val amountPattern = Regex("(?<![A-Za-z0-9.,])(?:\\([0-9][0-9.,]*\\)|[+-]?[0-9][0-9.,]*)(?![A-Za-z0-9.,%])")
     fun parse(text: String, layout: OcrPageLayout? = null, rules: ReceiptRules = ReceiptRules(), check: () -> Unit = {}): ReceiptExtraction? {
         if(text.length > 32768 || text.lineSequence().count() > 256) return null
@@ -91,6 +94,9 @@ internal object ReceiptParser {
             val amount = leader.replaceFirst(printed, "")
             val rest = if (f == ReceiptField.TAX) taxRate.replaceFirst(amount, "") else amount
             if (rest.isEmpty() && f == ReceiptField.TAX && taxRate.matches(amount)) continue
+            // A bare four-digit card reference may be the end of the account number.
+            if (f == ReceiptField.TENDER && cardSuffix.matches(rest) &&
+                cardLabel.containsMatchIn(label.value)) continue
             val matches = amountPattern.findAll(rest).toList()
             // A row containing competing amounts or an OCR-corrupted suffix stays uncertain.
             if(matches.size == 1) {
