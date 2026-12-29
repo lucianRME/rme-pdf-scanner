@@ -13,6 +13,12 @@ def labels(directory):
 
 
 class EditorStringsTest(unittest.TestCase):
+    def test_compact_romanian_save_label(self):
+        # The full imperative stranded the last letter at 200% on 343 dp.
+        labels_ro = labels("values-ro")
+        self.assertEqual("Salvare", labels_ro["editor_save_short"])
+        self.assertEqual("Salvează modificările", labels_ro["library_save_changes_action"])
+
     def test_editor_translation_and_placeholders(self):
         default, romanian = labels("values"), labels("values-ro")
         self.assertEqual(default.keys(), romanian.keys())

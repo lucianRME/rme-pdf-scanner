@@ -1,7 +1,7 @@
 <resources>
     <string name="remove_selected_page">Elimină pagina %1$d</string>
     <string name="confirm_remove_page">Elimini pagina %1$d din %2$d?</string>
-    <string name="editor_save_short">Salvează</string>
+    <string name="editor_save_short">Salvare</string>
     <string name="library_save_action">Salvează în RME</string>
     <string name="library_save_changes_action">Salvează modificările</string>
     <string name="library_save_title">Salvează documentul pe dispozitiv</string>
