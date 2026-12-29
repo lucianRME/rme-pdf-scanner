@@ -68,3 +68,20 @@ internal suspend fun completeAtomicActivation(
         if (!committed) throw failure
     }
 }
+
+/**
+ * Called under the mutation gate. Only an authoritative negative lookup permits deletion.
+ * A committed revision can outlive a failure delivering Room's result to the caller.
+ */
+internal suspend fun resolveFailedPublication(
+    referenced: suspend () -> Boolean,
+    discard: () -> Unit,
+): Boolean = withContext(NonCancellable) {
+    val committed = try {
+        referenced()
+    } catch (_: Exception) {
+        return@withContext false // Unknown ownership. Leave the revision for later cleanup.
+    }
+    if (!committed) discard()
+    committed
+}

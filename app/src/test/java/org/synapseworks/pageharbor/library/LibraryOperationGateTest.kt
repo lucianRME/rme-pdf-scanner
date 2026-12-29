@@ -12,6 +12,17 @@ import org.junit.Test
 
 class LibraryOperationGateTest {
     @Test
+    fun revisionCleanupRequiresConfirmedRollback() = runBlocking {
+        var discarded = 0
+        assertTrue(resolveFailedPublication({ true }, { discarded++ }))
+        assertFalse(resolveFailedPublication({ throw CancellationException() }, { discarded++ }))
+        assertFalse(resolveFailedPublication({ throw java.io.IOException() }, { discarded++ }))
+        assertEquals(0, discarded)
+        assertFalse(resolveFailedPublication({ false }, { discarded++ }))
+        assertEquals(1, discarded)
+    }
+
+    @Test
     fun snapshotAndMutationNeverOverlap() {
         val gate = LibraryOperationGate()
         val snapshotStarted = CountDownLatch(1)

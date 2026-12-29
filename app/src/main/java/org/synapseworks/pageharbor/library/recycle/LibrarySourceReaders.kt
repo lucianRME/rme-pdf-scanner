@@ -26,6 +26,12 @@ object LibrarySourceReaders {
         val p=pins(listOf(session))
         return p.ids.none{it in blocked}&&p.paths.none{path->blocked.values.any{path.startsWith(it)}}
     }
+    @Synchronized
+    fun usesRevision(directory: String): Boolean {
+        val prefix = directory.trimEnd('/') + "/"
+        return owners.values.any { owner -> owner.paths.any { it.startsWith(prefix) } }
+    }
+
     @Synchronized fun inUse(id:String,directory:String):Boolean {
         val prefix=directory.trimEnd('/')+"/"
         return owners.values.any{p->id in p.ids||p.paths.any{it.startsWith(prefix)}}

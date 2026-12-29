@@ -5,8 +5,21 @@ import android.graphics.Bitmap
 import android.net.Uri
 import org.synapseworks.pageharbor.document.session.toAndroidUri
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.SupportSQLiteQuery
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import org.synapseworks.pageharbor.document.annotation.AnnotationBounds
+import org.synapseworks.pageharbor.document.annotation.AnnotationLayer
+import org.synapseworks.pageharbor.document.annotation.AnnotationMark
+import org.synapseworks.pageharbor.document.annotation.AnnotationStyle
+import org.synapseworks.pageharbor.document.annotation.AnnotationTool
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.CompletableDeferred
@@ -1064,6 +1077,237 @@ class LibraryRepositoryInstrumentedTest {
         val expanded = repository.saveSession(DocumentSession(pages + twentyFirst), "Twenty one pages")
             .successValue()
         assertEquals(21, repository.openDocument(expanded.id).successValue().session.pages.size)
+    }
+
+    @Test
+    fun revisionCleanupWaitsForReadersAndKeepsReferencedThumbnail() = runBlocking {
+        val saved = repository.saveSession(
+            session(page(1, "original.jpg", android.graphics.Color.BLUE)), "Revision",
+        ).successValue()
+        val dao = database.libraryDao()
+        val old = requireNotNull(dao.document(saved.id)?.thumbnailRelativePath)
+        val oldFile = requireNotNull(fileStore.resolve(old))
+        val session = repository.openDocument(saved.id).successValue().session
+        val readers = org.synapseworks.pageharbor.library.recycle.LibrarySourceReaders
+        val reader = requireNotNull(readers.reserve(session))
+        try {
+            repository.saveSession(session, "Revision").successValue()
+            repository.cleanupDocumentRevisions(saved.id)
+            assertTrue("Active session lost its revision", oldFile.isFile)
+        } finally {
+            readers.release(reader)
+        }
+        val current = requireNotNull(dao.document(saved.id)?.thumbnailRelativePath)
+        fun setThumbnail(path: String) = database.openHelper.writableDatabase.execSQL(
+            "UPDATE library_documents SET thumbnail_path = ? WHERE document_id = ?", arrayOf(path, saved.id),
+        )
+        setThumbnail(old)
+        repository.cleanupDocumentRevisions(saved.id)
+        assertTrue("Referenced thumbnail was deleted", oldFile.isFile)
+        setThumbnail(current)
+        repository.cleanupDocumentRevisions(saved.id)
+        assertFalse(oldFile.exists())
+        assertTrue(requireNotNull(fileStore.resolve(current)).isFile)
+    }
+
+    @Test
+    fun cancellationBeforeCommitRetainsPreviousRevision() = interruptedSave(Interruption.ROLLBACK)
+
+    @Test
+    fun cancellationDuringPublicationKeepsConsistentRevision() = interruptedSave(Interruption.CANCEL_CALLER)
+
+    @Test
+    fun lostResultAfterCommitKeepsCommittedBytes() = interruptedSave(Interruption.LOST_RESULT)
+
+    @Test
+    fun cancellationAfterCommitKeepsCommittedBytes() = interruptedSave(Interruption.CANCEL_RESULT)
+
+    @Test
+    fun unavailableVerificationPreservesBothRevisionsUntilReopen() = interruptedSave(Interruption.UNKNOWN)
+
+    private enum class Interruption { ROLLBACK, CANCEL_CALLER, LOST_RESULT, CANCEL_RESULT, UNKNOWN }
+
+    private fun interruptedSave(interruption: Interruption) = runBlocking {
+        val fault = PublicationFault()
+        database.close()
+        database = Room.databaseBuilder(context, LibraryDatabase::class.java, restartDatabaseName)
+            .openHelperFactory(fault).build()
+        fun repo() = LibraryRepository(context, database.libraryDao(), fileStore)
+        val marker = AnnotationLayer.of(listOf(AnnotationMark.create(
+            "outline", AnnotationTool.RECTANGLE, AnnotationBounds(.12f, .52f, .82f, .72f),
+            AnnotationStyle(rgb = 0xff0000, stroke = .018f),
+        )))
+        val original = page(1, "original.jpg", android.graphics.Color.BLUE).copy(annotations = marker)
+        val id = repo().saveSession(session(original), "Initial",
+            ocrResult = OcrResult(listOf(OcrPageResult(0, "Alpha")))).successValue().id
+        val neighbor = repo().saveSession(
+            session(page(2, "neighbor.jpg", android.graphics.Color.RED)), "Neighbor",
+        ).successValue().id
+        val before = database.libraryDao().pages(id).single()
+        val adjacent = database.libraryDao().pages(neighbor).single()
+        val edit = repo().openDocument(id).successValue().session
+        val attempt = async {
+            val caller = currentCoroutineContext().job
+            fault.beforeCommit = {
+                when (interruption) {
+                    Interruption.ROLLBACK, Interruption.UNKNOWN -> {
+                        fault.denyVerification = interruption == Interruption.UNKNOWN
+                        throw CancellationException("Synthetic rollback")
+                    }
+                    Interruption.CANCEL_CALLER -> caller.cancel()
+                    Interruption.LOST_RESULT, Interruption.CANCEL_RESULT -> Unit
+                }
+            }
+            if (interruption == Interruption.CANCEL_RESULT) {
+                fault.afterCommit = { throw CancellationException("Synthetic late cancellation") }
+            }
+            if (interruption == Interruption.LOST_RESULT) {
+                fault.afterCommit = { throw IllegalStateException("Synthetic lost result") }
+            }
+            repo().saveSession(edit, "Published")
+        }
+        try {
+            assertEquals(id, attempt.await().successValue().id)
+            assertEquals(Interruption.LOST_RESULT, interruption)
+        } catch (_: CancellationException) {
+            assertTrue(interruption != Interruption.LOST_RESULT)
+        }
+        assertTrue("The intended SQLite transaction must be reached", fault.triggered)
+        database.close()
+        database = Room.databaseBuilder(context, LibraryDatabase::class.java, restartDatabaseName).build()
+        val dao = database.libraryDao()
+        val committed = when (interruption) {
+            Interruption.CANCEL_CALLER -> dao.document(id)?.title == "Published"
+            Interruption.ROLLBACK, Interruption.UNKNOWN -> false
+            else -> true
+        }
+        assertEquals(if (committed) "Published" else "Initial", dao.document(id)?.title)
+        val current = dao.pages(id).single()
+        assertEquals(committed, current.relativePath != before.relativePath)
+        assertEquals(before.contentSha256, current.contentSha256)
+        assertEquals("Alpha", current.ocrText)
+        assertEquals(marker, AnnotationLayer.decode(current.annotations))
+        assertEquals(adjacent, dao.pages(neighbor).single())
+        fun assertBytes(row: LibraryPageEntity, name: String) {
+            val file = requireNotNull(fileStore.resolve(row.relativePath))
+            assertTrue("A persisted page lost its revision", file.isFile)
+            assertTrue(file.readBytes().contentEquals(File(sourceDirectory, name).readBytes()))
+        }
+        val revisions = File(libraryDirectory, "$id/revisions")
+        if (interruption == Interruption.UNKNOWN) {
+            assertTrue(fault.verificationDenied)
+            assertEquals(2, revisions.listFiles()?.size)
+        } else if (!committed) {
+            assertEquals(1, revisions.listFiles()?.size)
+        }
+        assertBytes(current, "original.jpg")
+        repo().cleanupDocumentRevisions(id)
+        assertBytes(current, "original.jpg")
+        assertBytes(adjacent, "neighbor.jpg")
+        assertEquals(1, revisions.listFiles()?.size)
+        assertEquals(marker, repo().openDocument(id).successValue().session.pages.single().annotations)
+    }
+
+    /** Host stops the disposable review process at the marker, then runs the verify stage. */
+    @Test
+    fun restartAcrossCommittedPublication() = runBlocking {
+        val stage = InstrumentationRegistry.getArguments().getString("revisionRestart")
+        org.junit.Assume.assumeTrue(stage == "seed" || stage == "verify")
+        check(context.packageName == "org.synapseworks.pageharbor.phase2test")
+        val fault = PublicationFault()
+        val name = "revision-interruption.db"
+        val marker = File(sourceDirectory, "revision-committed")
+        val db = Room.databaseBuilder(context, LibraryDatabase::class.java, name)
+            .openHelperFactory(fault).build()
+        try {
+            val repo = LibraryRepository(context, db.libraryDao(), fileStore)
+            val image = "revision.jpg"
+            if (stage == "seed") {
+                val id = repo.saveSession(
+                    session(page(1, image, android.graphics.Color.BLUE)), "Initial",
+                    ocrResult = OcrResult(listOf(OcrPageResult(0, "Alpha"))),
+                ).successValue().id
+                val edit = repo.openDocument(id).successValue().session
+                fault.beforeCommit = {}
+                fault.afterCommit = {
+                    marker.writeText(id)
+                    android.os.SystemClock.sleep(90_000)
+                    error("Host did not interrupt the committed operation")
+                }
+                repo.saveSession(edit, "Published")
+                error("Commit marker was not reached")
+            }
+            val id = marker.readText()
+            val opened = repo.openDocument(id).successValue()
+            assertEquals("Published", opened.summary.title)
+            assertEquals(1, opened.session.pages.size)
+            val row = db.libraryDao().pages(id).single()
+            assertEquals("Alpha", row.ocrText)
+            repo.cleanupDocumentRevisions(id)
+            val saved = requireNotNull(fileStore.resolve(row.relativePath))
+            assertTrue(saved.readBytes().contentEquals(File(sourceDirectory, image).readBytes()))
+            assertEquals(1, File(libraryDirectory, "$id/revisions").listFiles()?.size)
+        } finally {
+            db.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    /** Inject only at the tested write, never during schema setup or Room invalidation. */
+    private class PublicationFault : SupportSQLiteOpenHelper.Factory {
+        @Volatile var beforeCommit: (() -> Unit)? = null
+        @Volatile var afterCommit: (() -> Unit)? = null
+        @Volatile var triggered = false
+        @Volatile var denyVerification = false
+        @Volatile var verificationDenied = false
+        override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper {
+            val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+            return object : SupportSQLiteOpenHelper by helper {
+                override val writableDatabase: SupportSQLiteDatabase get() = intercept(helper.writableDatabase)
+                override val readableDatabase: SupportSQLiteDatabase get() = intercept(helper.readableDatabase)
+            }
+        }
+
+        private val publishing = ThreadLocal<Boolean>()
+        private fun intercept(db: SupportSQLiteDatabase) = object : SupportSQLiteDatabase by db {
+            private fun checkVerification(query: SupportSQLiteQuery) {
+                if (denyVerification && query.sql.contains("FROM library_pages", ignoreCase = true)) {
+                    verificationDenied = true
+                    throw android.database.sqlite.SQLiteException("Synthetic reference lookup failure")
+                }
+            }
+
+            override fun query(query: SupportSQLiteQuery): android.database.Cursor {
+                checkVerification(query)
+                return db.query(query)
+            }
+
+            override fun query(query: SupportSQLiteQuery, cancellationSignal: android.os.CancellationSignal?): android.database.Cursor {
+                checkVerification(query)
+                return db.query(query, cancellationSignal)
+            }
+
+            override fun setTransactionSuccessful() {
+                val hook = beforeCommit
+                if (hook != null && db.query(
+                        "SELECT 1 FROM library_documents WHERE title = 'Published'",
+                    ).use { it.moveToFirst() }) {
+                    beforeCommit = null
+                    triggered = true
+                    hook()
+                    publishing.set(true)
+                }
+                db.setTransactionSuccessful()
+            }
+
+            override fun endTransaction() {
+                db.endTransaction()
+                if (publishing.get() == true && !db.inTransaction()) {
+                    publishing.remove()
+                    afterCommit?.invoke()
+                }
+            }
+        }
     }
 
     @Test

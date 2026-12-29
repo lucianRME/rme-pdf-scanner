@@ -1,6 +1,7 @@
 package org.synapseworks.pageharbor.library
 
 import android.content.Context
+import org.synapseworks.pageharbor.library.recycle.LibrarySourceReaders
 import org.synapseworks.pageharbor.image.ManualImageAdjustments
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -267,24 +268,22 @@ internal open class LibraryFileStore(
         }
     }
 
-    fun cleanupOtherRevisions(documentId: String, keepDirectory: File) {
-        val revisions = File(File(root, documentId), REVISIONS_DIRECTORY)
-        val canonicalKeep = try {
-            keepDirectory.canonicalFile
-        } catch (_: IOException) {
-            return
-        } catch (_: SecurityException) {
-            return
-        }
-        revisions.listFiles()?.forEach { candidate ->
-            val isKeptRevision = try {
-                candidate.canonicalFile == canonicalKeep
-            } catch (_: IOException) {
-                true
-            } catch (_: SecurityException) {
-                true
+    fun cleanupOtherRevisions(documentId: String, keep: Set<File>) {
+        if (!isSafeIdentifier(documentId) || keep.isEmpty()) return
+        try {
+            val revisions = File(File(root.canonicalFile, documentId), REVISIONS_DIRECTORY)
+            if (revisions.canonicalFile != revisions || keep.any { it.parentFile != revisions }) return
+            revisions.listFiles()?.forEach { candidate ->
+                if (candidate !in keep && candidate.canonicalFile == candidate &&
+                    !LibrarySourceReaders.usesRevision(candidate.path)
+                ) {
+                    candidate.deleteRecursivelySafely(root)
+                }
             }
-            if (!isKeptRevision) candidate.deleteRecursivelySafely(root)
+        } catch (_: IOException) {
+            // Cleanup can wait for a later successful inspection.
+        } catch (_: SecurityException) {
+            // Never infer that an inaccessible revision is unowned.
         }
     }
 

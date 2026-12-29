@@ -1412,21 +1412,28 @@ class LibraryRepository internal constructor(
             sourceProvenanceLabel = existing?.sourceProvenanceLabel,
         )
         try {
-            dao.replaceDocument(
-                document = document,
-                pages = pages,
-                ocrText = pages.joinToString("\n\n") { it.ocrText.orEmpty() },
-                sourceAssets = sourceAssetEntities,
-                ocrCloneSources = prepared.value.pages.mapNotNull { page ->
-                    page.ocrCloneSourcePageId?.let { sourcePageId -> page.pageId to sourcePageId }
-                }.toMap(),
+            currentCoroutineContext().ensureActive()
+            // Once publication starts, keep the gate until Room has finished the transaction.
+            withContext(NonCancellable) {
+                dao.replaceDocument(
+                    document = document,
+                    pages = pages,
+                    ocrText = pages.joinToString("\n\n") { it.ocrText.orEmpty() },
+                    sourceAssets = sourceAssetEntities,
+                    ocrCloneSources = prepared.value.pages.mapNotNull { page ->
+                        page.ocrCloneSourcePageId?.let { sourcePageId -> page.pageId to sourcePageId }
+                    }.toMap(),
+                )
+            }
+        } catch (error: Exception) {
+            // Each preparation has a fresh revision UUID. Room replaces all pages atomically,
+            // so the first page path is a commit witness even for a non-active document.
+            val committed = resolveFailedPublication(
+                referenced = { dao.pagesAnyState(documentId).any { it.relativePath == pages.first().relativePath } },
+                discard = { fileStore.discardRevision(prepared.value.revisionDirectory) },
             )
-        } catch (error: CancellationException) {
-            fileStore.discardRevision(prepared.value.revisionDirectory)
-            throw error
-        } catch (_: Exception) {
-            fileStore.discardRevision(prepared.value.revisionDirectory)
-            return LibraryResult.Failure(LibraryError.DATABASE_UNAVAILABLE)
+            if (error is CancellationException) throw error
+            if (!committed) return LibraryResult.Failure(LibraryError.DATABASE_UNAVAILABLE)
         }
         return LibraryResult.Success(
             SavedLibraryDocument(documentId, title, folderId),
@@ -1439,12 +1446,16 @@ class LibraryRepository internal constructor(
     }
 
     private suspend fun cleanupDocumentRevisionsUnlocked(documentId: String) {
+        val document = runDatabase { dao.document(documentId) } ?: return
         val pages = runDatabase { dao.pages(documentId) } ?: return
-        val keepDirectory = pages.firstOrNull()?.relativePath
-            ?.let(fileStore::resolve)
-            ?.parentFile
-            ?: return
-        fileStore.cleanupOtherRevisions(documentId, keepDirectory)
+        if (pages.isEmpty() || pages.size != document.pageCount) return
+        val assets = runDatabase { dao.sourceAssets(documentId) } ?: return
+        val paths = pages.map { it.relativePath } + assets.map { it.relativePath } +
+            listOfNotNull(document.thumbnailRelativePath)
+        val keep = paths.mapTo(mutableSetOf()) { path ->
+            fileStore.resolve(path)?.parentFile ?: return
+        }
+        fileStore.cleanupOtherRevisions(documentId, keep)
     }
 
     private suspend fun pageSources(pages:List<LibraryPageEntity>,preservePersistentId:Boolean=false):List<LibraryPageSource>? =
