@@ -6,7 +6,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
@@ -148,8 +153,11 @@ internal fun ZoomableDocumentPreview(
     fitPortraitWidth: Boolean = false,
     passage: Rect? = null,
     position: DocumentPreviewPosition = remember(resetKey) { DocumentPreviewPosition() },
+    onPageSwipe: ((Int) -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
+    val pageSwipe by rememberUpdatedState(onPageSwipe)
+    val direction = LocalLayoutDirection.current
     val painter = remember(bitmap) { PreviewBitmapPainter(bitmap) }
     val transform = position.transform
     var viewport by remember(resetKey) { mutableStateOf(IntSize.Zero) }
@@ -213,6 +221,30 @@ internal fun ZoomableDocumentPreview(
                 .onSizeChanged { viewport = it }
                 .clipToBounds()
                 .transformable(transformableState, canPan = { transform.scale > 1f })
+                .pointerInput(resetKey, direction, onPageSwipe != null) {
+                    if (pageSwipe == null) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (position.transform.scale != 1f) return@awaitEachGesture
+                        val threshold = maxOf(3 * viewConfiguration.touchSlop, size.width * .15f)
+                        while (true) {
+                            // Leave pinch, zoomed pan, taps and parent scrolling alone.
+                            val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                            if (change.id != down.id || position.transform.scale != 1f) break
+                            val delta = change.position - down.position
+                            if (kotlin.math.abs(delta.y) > maxOf(viewConfiguration.touchSlop,
+                                    kotlin.math.abs(delta.x) / 2)) break
+                            if (!change.pressed) {
+                                if (kotlin.math.abs(delta.x) >= threshold) {
+                                    val next = (delta.x < 0) == (direction == LayoutDirection.Ltr)
+                                    pageSwipe?.invoke(if (next) 1 else -1)
+                                }
+                                break
+                            }
+                            if (change.isConsumed) break
+                        }
+                    }
+                }
                 .pointerInput(resetKey) {
                     detectTapGestures(onDoubleTap = {
                         position.transform = toggleDocumentPreviewZoom(position.transform)

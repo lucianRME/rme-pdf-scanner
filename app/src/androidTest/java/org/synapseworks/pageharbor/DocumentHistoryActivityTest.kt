@@ -29,6 +29,32 @@ class DocumentHistoryActivityTest {
         compose.runOnIdle{unlock();compose.activity.installDocumentSessionForTest(DocumentSession(listOf(a,b)))};ready()}
     @After fun cleanup(){compose.runOnIdle{unlock();model().clearScan()};ready();root.deleteRecursively()}
     private fun click(tag:String){compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performClick();ready()}
+    @Test fun horizontalReadingGestureAndQuickRemovalRespectUndoAndFinalPage() {
+        val original = model().documentSession
+        val preview = compose.onNodeWithContentDescription("Document preview, page 1 of 2")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithContentDescription("Page zoom", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        File(app.cacheDir, "quality-editor.png").outputStream().use {
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        preview.performTouchInput { swipeUp() }
+        compose.onNodeWithContentDescription("Page 1 of 2").assertIsDisplayed()
+        preview.performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("Page 2 of 2").assertIsDisplayed()
+        assertSame(original, model().documentSession)
+        click("document-remove-page")
+        compose.onNodeWithText("Cancel").performClick()
+        assertSame(original, model().documentSession)
+        click("document-remove-page")
+        click("confirm-page-removal")
+        assertEquals(listOf(10L), model().documentPages.map { it.id.value })
+        compose.onNodeWithTag("document-remove-page").assertDoesNotExist()
+        click("history-undo")
+        assertSame(original, model().documentSession)
+    }
+
     @Test fun accessibleControlsShowOperationsDepthAndDirtyStateAcrossUndoRedo(){
         val before=model().documentSession;compose.onNodeWithTag("history-undo").assertIsDisplayed().assertIsNotEnabled();compose.onNodeWithTag("history-redo").assertIsNotEnabled()
         compose.runOnIdle{assertTrue(model().rotatePageClockwise(10))};ready();val after=model().documentSession

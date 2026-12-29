@@ -482,6 +482,9 @@ fun ScanResultScreen(
                 selectedPageIndex = selectedPageIndex,
                 pageCount = documentPages.size,
                 onSelectedPageChange = { onSelectPage(documentPages[it].id.value) },
+                pageId = selectedPage.id.value,
+                revision = documentRevision,
+                onRemove = { onPageRemove(selectedPage.id.value) },
                 enabled = layoutActionsEnabled,
                 canRecognize = !ocrRecognizing && !importing && !libraryWorking,
                 onRotate = { onPageRotate(selectedPage.id.value) },
@@ -674,6 +677,9 @@ fun ScanResultScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minHeight = previewMinHeight,
                         maxHeight = previewMaxHeight,
+                        onPageSwipe = if (layoutActionsEnabled && documentPages.size > 1) { step ->
+                            documentPages.getOrNull(selectedPageIndex + step)?.let { onSelectPage(it.id.value) }
+                        } else null,
                     )
                 } ?: EmptyDocumentWorkspace(
                     modifier = Modifier,
@@ -1296,6 +1302,9 @@ private fun PageNavigator(
     selectedPageIndex: Int,
     pageCount: Int,
     onSelectedPageChange: (Int) -> Unit,
+    pageId: Long,
+    revision: Long,
+    onRemove: () -> Unit,
     enabled: Boolean,
     canRecognize: Boolean,
     onRotate: () -> Unit,
@@ -1305,6 +1314,7 @@ private fun PageNavigator(
     onCompare: (() -> Unit)?,
     onOcr: () -> Unit,
 ) {
+    var confirmRemove by remember(pageId, revision, enabled) { mutableStateOf(false) }
     var showJump by rememberSaveable { mutableStateOf(false) }
     var targetPage by rememberSaveable { mutableStateOf("") }
     val pageLabel = stringResource(R.string.ocr_page_indicator, selectedPageIndex + 1, pageCount)
@@ -1345,6 +1355,12 @@ private fun PageNavigator(
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            if (pageCount > 1) {
+                RmeIconButton(onClick = { confirmRemove = true }, enabled = enabled,
+                    modifier = Modifier.testTag("document-remove-page")) {
+                    Icon(Icons.Default.Delete, stringResource(PrivacyR.string.remove_selected_page, selectedPageIndex + 1))
+                }
+            }
             RmeIconButton(onClick = onRotate, enabled = enabled, modifier = Modifier.testTag("document-rotate")) {
                 Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.page_rotate_action))
             }
@@ -1367,6 +1383,21 @@ private fun PageNavigator(
                 }
             }
         }
+    }
+    if (confirmRemove && pageCount > 1 && enabled) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text(stringResource(PrivacyR.string.confirm_remove_page, selectedPageIndex + 1, pageCount)) },
+            confirmButton = {
+                RmeTextButton(
+                    modifier = Modifier.testTag("confirm-page-removal"),
+                    onClick = { confirmRemove = false; onRemove() },
+                ) { Text(stringResource(PrivacyR.string.remove_selected_page, selectedPageIndex + 1)) }
+            },
+            dismissButton = {
+                RmeTextButton(onClick = { confirmRemove = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
     }
     if (showJump) {
         val destination = targetPage.toIntOrNull()?.takeIf { it in 1..pageCount }

@@ -61,6 +61,7 @@ internal fun FilteredDocumentPreview(
     modifier: Modifier = Modifier,
     minHeight: Dp = PageHarborLayout.documentPreviewMinHeight,
     maxHeight: Dp = PageHarborLayout.documentPreviewMaxHeight,
+    onPageSwipe: ((Int) -> Unit)? = null,
 ) {
     val contentResolver = LocalContext.current.contentResolver
     val currentRequest by rememberUpdatedState(request)
@@ -122,6 +123,7 @@ internal fun FilteredDocumentPreview(
                             resetKey = request,
                             description = description,
                             exposeDescription = false,
+                            onPageSwipe = onPageSwipe,
                         )
                     }
                 }

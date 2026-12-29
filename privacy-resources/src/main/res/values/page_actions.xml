@@ -1,0 +1,4 @@
+<resources>
+    <string name="remove_selected_page">Remove page %1$d</string>
+    <string name="confirm_remove_page">Remove page %1$d of %2$d?</string>
+</resources>
