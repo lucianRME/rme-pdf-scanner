@@ -4,6 +4,12 @@ import android.graphics.*
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import org.synapseworks.pageharbor.ocr.MlKitOcrEngine
+import org.synapseworks.pageharbor.ocr.OcrPage
 import java.io.ByteArrayOutputStream
 import java.text.Normalizer
 import org.junit.*
@@ -52,6 +58,40 @@ class OpticalRecognitionTest {
         return row.last()
     }
 
+    /** Same glyphs straight to the recognizer and through the app decoder. No OCR text logged. */
+    @Test fun isolateRomanianRecognition() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("optics") == "yes")
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val engine = MlKitOcrEngine()
+        val inputs = listOf("Șase țări și țărani", "Măr și pâine", "Cântă în grădină", "Preț și cantitate", "Market receipt")
+        fun score(truth: String, result: String): String {
+            // Diagnostic comparison only. Literal NFC is always the primary score.
+            fun base(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD)
+                .filterNot { it.category == CharCategory.NON_SPACING_MARK }
+            return "${errors(truth, result)},${errors(base(truth), base(result))},${truth.length}"
+        }
+        try {
+            for ((font, face) in listOf(Typeface.SANS_SERIF, Typeface.SERIF).withIndex()) {
+                for ((i, truth) in inputs.withIndex()) {
+                    val bitmap = Bitmap.createBitmap(1600, 360, Bitmap.Config.ARGB_8888)
+                    try {
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 100f; typeface = face }
+                        check(paint.measureText(truth) < 1500)
+                        Canvas(bitmap).apply { drawColor(Color.WHITE); drawText(truth, 50f, 220f, paint) }
+                        val direct = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text
+                        record("ro_${font}_${i}_direct", score(truth, direct))
+                        for (format in listOf(Bitmap.CompressFormat.PNG, Bitmap.CompressFormat.JPEG)) {
+                            val bytes = ByteArrayOutputStream().also { check(bitmap.compress(format, 95, it)) }.toByteArray()
+                            val page = engine.recognize(listOf(OcrPage { bytes.inputStream() })).pages.single()
+                            Assert.assertNull(page.error)
+                            record("ro_${font}_${i}_$format", score(truth, page.text))
+                        }
+                    } finally { bitmap.recycle() }
+                }
+            }
+        } finally { recognizer.close() }
+    }
+
     @Test fun compareInputs() {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("optics") == "yes")
         for ((i, line) in listOf("Șase țări și țărani","Măr și pâine","First marker","Second page").withIndex()) {
@@ -66,6 +106,34 @@ class OpticalRecognitionTest {
             val page = requireNotNull(CardRecognition.recognizePrintedPage({ bytes.inputStream() },90))
             record("line_${i}_rotated", "${errors(line,page.text)}/${line.length}")
         }
+    }
+
+    /** New layouts held out from the text-only label fixtures. Do not infer a total from tender. */
+    @Test fun independentPrintedTotals() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("optics") == "yes")
+        val receipts = listOf(
+            listOf("BAY SHOP", "Date 17/09/2026", "Sub-total|16.00", "VAT|3.68", "TOTAL INC VAT|19.68", "Visa Debit|19.68") to "19.68",
+            listOf("TEST STORE", "TAX|1.23", "Total EUR|8.75", "Amount payable|9.00") to null,
+            listOf("PIATA TEST", "TOTAL FARA TVA|32,00", "TVA 19%|6,08", "TOTAL CU TVA|38,08", "CARD BANCAR|38,08") to "38.08",
+            listOf("BON FISCAL", "TOTAL LEI|8,00", "SUMA DE PLATA|6,00", "REST|2,00") to null,
+            listOf("BAY TRAM", "Contactless|18.99", "VAT 23%|3.55", "CHANGE|0.00") to null,
+            listOf("LAC TEST", "DATA 24.08.2026", "SUMA DE PLATA|75,20", "NUMERAR|80,00", "REST DE DAT|4,80") to "75.20",
+        )
+        var mistakes = 0
+        receipts.forEachIndexed { index, (lines, expected) ->
+            val bytes = render(lines, 60f, DocumentFilter.ORIGINAL)
+            val page = requireNotNull(CardRecognition.recognizePrintedPage({ bytes.inputStream() }))
+            val parsed = requireNotNull(ReceiptParser.parse(page.text, page.layout))
+            val total = parsed.draft().normalized(ReceiptRules())?.get(ReceiptField.TOTAL)
+            val status = when {
+                total == expected -> if (total == null) "withheld" else "correct"
+                total == null -> "missing"
+                else -> "incorrect"
+            }
+            record("total_$index", status)
+            if (total != expected) mistakes++
+        }
+        Assert.assertEquals(0, mistakes)
     }
 
     @Test fun printedFields() {
