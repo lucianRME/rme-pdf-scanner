@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Improve protection against losing a newly saved library document after an abrupt shutdown.
 - Swipe between scanned pages at normal zoom and confirm the page number before removing it from the toolbar.
 - Improve native crop suggestions on densely printed pages and keep manual review.
 - Preserve smaller JPEG streams when reducing PDF size.

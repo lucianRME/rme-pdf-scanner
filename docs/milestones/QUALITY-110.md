@@ -9,6 +9,7 @@ Run with synthetic inputs on isolated installations. Keep device captures, mappi
 | Priority and report | Repeatable user check | Required result and technical coverage |
 |---|---|---|
 | P0 save interruption | Interrupt a save before publication, immediately after commit and while checking references. Reopen, inspect pages, OCR and annotations. | The original or complete new revision opens. Uncertain ownership preserves files. LibraryRepositoryInstrumentedTest, EditorDraftRecoveryAndroidTest, DraftFullVolumeTest |
+| P0 abrupt shutdown after save | Save one synthetic page, reopen it and abruptly stop a disposable emulator without flushing the guest cache. Compare the database and assets before relaunch and after reopening. | One document and one linked page retain revision, ownership and both hashes. LibrarySchemaTest and tools/quality/check_save_restart.py |
 | P0 preview replacement | Change selection quickly while a page loads, rotate, leave and reopen. | Only the current page is drawn. No live bitmap is recycled. ManagedDocumentPreviewTest, ZoomablePreviewRetirementTest |
 | P1 external PDF | Open a granted local document on a fresh English emulator. Enter fullscreen before the first Android explanation has been acknowledged. Wait, acknowledge and exit. Repeat with a pipe and a long PDF. | The system prompt stays usable. Library actions return on exit. Focus loss still protects content. See tools/quality/viewer_focus.py and PixelRowsTest. |
 | P1 installation report | Update a populated old installation in place with a matching test signer. Compare UID, install time, row relationships, hashes and settings. | No unexplained loss or migration error. Test keys do not establish Play delivery. Record the installer error separately from launch and data checks. |
@@ -29,6 +30,14 @@ Run with synthetic inputs on isolated installations. Keep device captures, mappi
 4. Compile the same Kotlin crop runner with each version of ImportCropGeometry.kt and the project's Kotlin runtime. Record every row including abstentions. Compare corner error, retained area, remaining background and intersection over union. Geometry fixtures simulate page content, lighting and boundaries. Use photographed pages for optical evaluation.
 5. For comparisons with installed scanners, use the same test target and normal free controls. Stop before account, remote transfer or payment. Record observed actions, elapsed time, decisions and resulting crop separately. Leave unobserved metrics unscored.
 6. Run distribution and SourceForge script tests, app JVM tests including optional local fixtures, both release lints, optimized smoke, and verify unsigned package identity, native alignment, pack integrity and private mappings. Repeat affected checks on localized resources.
+
+## Checking save durability
+
+Use an empty, disposable, userdebug API 34 emulator with snapshots disabled, virtual scene camera and the isolated optimized review app. Never run this interruption scenario on a phone or a shared emulator. Capture one page, keep the original, save and reopen from a cold start. Create a separate unsynced 32 KiB control file outside the library. Collect three snapshots in a private directory.
+
+1. For each stage (`pre`, `restarted`, `reopened`), copy the quiescent synthetic `rme-library.db` and any `-wal` sidecar into a subdirectory of that name. Record the SHA-256 of every regular file under the app's document-library directory, one lowercase digest per line in `STAGE.sha` beside the subdirectory. Record control length and package identity separately.
+2. After `pre`, stop only this disposable emulator abruptly, without a guest sync or a snapshot. Boot the same disk image. Collect `restarted` before launching the app and `reopened` after launching it. Run `python3 tools/quality/check_save_restart.py PRIVATE_DIRECTORY`. A surviving unsynced control makes a pass weaker evidence of cache loss. Compare with the previous build.
+3. Separately run the writer test on the oldest supported API and a 16 KiB runtime. The app syncs page and source files, requests sync for optional thumbnails, persists the revision directories before handing off to Room and requests FULL synchronous writes on database open. The schema and file format are unchanged. Check write latency on representative storage. Emulator exit does not simulate all physical power failure modes.
 
 ## Remaining work
 
