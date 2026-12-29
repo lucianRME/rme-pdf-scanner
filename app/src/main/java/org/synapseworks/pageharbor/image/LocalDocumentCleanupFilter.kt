@@ -9,7 +9,7 @@ import kotlin.math.roundToInt
  * then apply a small, bounded luminance sharpening pass. It does not create detail or resize.
  *
  * A maximum 16 x 16 histogram grid uses at most 256 KiB. Processing then needs four width-sized
- * ARGB scanlines and a small gain grid, in addition to caller-owned source/destination storage.
+ * ARGB scanlines, three byte-wide luminance rows and a small gain grid, in addition to caller storage.
  * Preview and full-resolution export use the same algorithm; preview sampling can change the
  * estimates slightly. Alpha is preserved and fully transparent pixels are left unchanged.
  */
@@ -108,7 +108,12 @@ internal object LocalDocumentCleanupFilter {
         var current = IntArray(width)
         var next = IntArray(width)
         val output = IntArray(width)
-        fun readNormalizedRow(y: Int, row: IntArray) {
+        // Each normalized pixel contributes to up to five sharpening kernels. Keep
+        // its exact rounded luminance for the lifetime of the corresponding row.
+        var previousLuma = ByteArray(width)
+        var currentLuma = ByteArray(width)
+        var nextLuma = ByteArray(width)
+        fun readNormalizedRow(y: Int, row: IntArray, luma: ByteArray) {
             ensureActive()
             readRow(y, row)
             val gridY = ((y + 0.5f) * rows / height - 0.5f).coerceIn(0f, rows - 1f)
@@ -128,23 +133,30 @@ internal object LocalDocumentCleanupFilter {
                     (normalize(pixel ushr 16 and 255, gain) shl 16) or
                     (normalize(pixel ushr 8 and 255, gain) shl 8) or
                     normalize(pixel and 255, gain)
+                luma[x] = luminance(row[x]).toByte()
             }
         }
-        readNormalizedRow(0, current)
+        readNormalizedRow(0, current, currentLuma)
         current.copyInto(previous)
-        if (height > 1) readNormalizedRow(1, next) else current.copyInto(next)
+        currentLuma.copyInto(previousLuma)
+        if (height > 1) {
+            readNormalizedRow(1, next, nextLuma)
+        } else {
+            current.copyInto(next)
+            currentLuma.copyInto(nextLuma)
+        }
         repeat(height) { y ->
             ensureActive()
             current.forEachIndexed { x, pixel ->
                 if (pixel ushr 24 == 0) {
                     output[x] = pixel
                 } else {
-                    val center = luminance(pixel)
+                    val center = currentLuma[x].toInt() and 255
                     val alpha = pixel ushr 24
-                    val up = neighbor(previous[x], alpha, center)
-                    val down = neighbor(next[x], alpha, center)
-                    val left = neighbor(current[max(0, x - 1)], alpha, center)
-                    val right = neighbor(current[min(width - 1, x + 1)], alpha, center)
+                    val up = neighbor(previous, previousLuma, x, alpha, center)
+                    val down = neighbor(next, nextLuma, x, alpha, center)
+                    val left = neighbor(current, currentLuma, max(0, x - 1), alpha, center)
+                    val right = neighbor(current, currentLuma, min(width - 1, x + 1), alpha, center)
                     val localMean = (4 * center + up + down + left + right) / 8f
                     // Do not create a bright rim or a dark trough at a step edge.
                     val low = min(center, min(min(up, down), min(left, right)))
@@ -164,7 +176,16 @@ internal object LocalDocumentCleanupFilter {
                 previous = current
                 current = next
                 next = reusable
-                if (y + 2 < height) readNormalizedRow(y + 2, next) else current.copyInto(next)
+                val reusableLuma = previousLuma
+                previousLuma = currentLuma
+                currentLuma = nextLuma
+                nextLuma = reusableLuma
+                if (y + 2 < height) {
+                    readNormalizedRow(y + 2, next, nextLuma)
+                } else {
+                    current.copyInto(next)
+                    currentLuma.copyInto(nextLuma)
+                }
             }
         }
     }
@@ -175,8 +196,8 @@ internal object LocalDocumentCleanupFilter {
 
     private fun interpolate(a: Float, b: Float, weight: Float): Float = a + (b - a) * weight
 
-    private fun neighbor(pixel: Int, alpha: Int, fallback: Int): Int =
-        if (pixel ushr 24 == alpha) luminance(pixel) else fallback
+    private fun neighbor(row: IntArray, luma: ByteArray, x: Int, alpha: Int, fallback: Int): Int =
+        if (row[x] ushr 24 == alpha) luma[x].toInt() and 255 else fallback
 
     private fun luminance(pixel: Int): Int =
         ((pixel ushr 16 and 255) * 0.2126f + (pixel ushr 8 and 255) * 0.7152f +

@@ -12,6 +12,28 @@ import org.junit.Test
 
 class LocalDocumentCleanupFilterTest {
     @Test
+    fun rollingLuminanceMatchesExistingCleanupAcrossAlphaAndEdgeRows() {
+        // Pixel checksums captured from the pre-cache implementation, including single-axis pages.
+        for ((width, height, expected) in listOf(
+            Triple(1, 1, 5346208),
+            Triple(1, 47, -1554723246),
+            Triple(79, 1, 502836906),
+            Triple(109, 67, -1617781751),
+            Triple(577, 513, 1701853749),
+        )) {
+            val source = ArgbImage(width, height, IntArray(width * height) { i ->
+                val alpha = when {
+                    i % 13 == 0 -> 0
+                    i % 11 == 0 -> 91
+                    else -> 255
+                }
+                (alpha shl 24) or ((i * 7919 + i * i * 1031 + 0x519381) and 0xffffff)
+            })
+            assertEquals(expected, LocalDocumentCleanupFilter.apply(source).pixels.contentHashCode())
+        }
+    }
+
+    @Test
     fun solidPrintDoesNotBleachSurroundingPaperOrEraseFaintRules() {
         val width = 512
         val source = ArgbImage(width, 256, IntArray(width * 256) { i ->
