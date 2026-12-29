@@ -87,8 +87,10 @@ class M04R8SmokeInstrumentation : Instrumentation() {
     private var archivalRestart=false
     private var archivalOnly=false
     private var formOnly=false
+    private var opticalOnly = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        opticalOnly = arguments?.getString("opticalOnly") == "true"
         pptxRestart=arguments?.getString("m34Restart")=="true"
         pptxOnly=arguments?.getString("m34Only")=="true"
         xlsxOnly=arguments?.getString("m33Only")=="true"
@@ -168,6 +170,7 @@ class M04R8SmokeInstrumentation : Instrumentation() {
         )
         var failed = 0
         val selectedCases=cases.filter{(!pptxOnly&&!pptxRestart||it.first=="reviewedPptx")&&(!xlsxOnly&&!xlsxRestart||it.first=="reviewedXlsx")&&(!docxOnly&&!docxRestart||it.first=="editableDocx")&&(!archivalSaveOnly&&!archivalRestart||it.first=="archivalRecipes")&&(!archivalOnly||it.first=="archivalCopies")&&(!workflowOnly&&!workflowRestart||it.first=="workflowRecipes")&&(!fingerRemovalOnly||it.first=="fingerRemoval")&&(!objectRemovalOnly||it.first=="objectRemoval")&&(!moireOnly||it.first=="moire")&&(!creaseStainOnly||it.first=="creaseStain")&&(!bleedOnly||it.first=="bleedThrough")&&(!formOnly||it.first=="formFirstOffline")&&(!textOnly||it.first=="textFirstOffline")&&(!visualOnly||it.first=="visualFirstOffline")}
+            .filter { !opticalOnly || it.first in setOf("tableFirstOffline", "receiptFirstOffline", "businessCard", "compactEmailAutomatic") }
         selectedCases.forEach { (name, test) ->
             try {
                 test()
@@ -362,7 +365,7 @@ class M04R8SmokeInstrumentation : Instrumentation() {
             ByteArrayOutputStream().also { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }.toByteArray()
         } finally { bitmap.recycle() }
         receiptSmokeStage="recognition"
-        val page=org.synapseworks.pageharbor.businesscard.CardRecognition.recognizePage({ByteArrayInputStream(bytes)}) ?: error("Receipt input unavailable")
+        val page=org.synapseworks.pageharbor.businesscard.CardRecognition.recognizePrintedPage({ByteArrayInputStream(bytes)}) ?: error("Receipt input unavailable")
         val result=org.synapseworks.pageharbor.receipt.ReceiptParser.parse(page.text,page.layout) ?: error("Receipt unavailable")
         val expected=mapOf(org.synapseworks.pageharbor.receipt.ReceiptField.MERCHANT to "HARBOR MARKET",org.synapseworks.pageharbor.receipt.ReceiptField.DATE to "2026-10-24",org.synapseworks.pageharbor.receipt.ReceiptField.CURRENCY to "EUR",
             org.synapseworks.pageharbor.receipt.ReceiptField.SUBTOTAL to "10.00",org.synapseworks.pageharbor.receipt.ReceiptField.TAX to "2.00",org.synapseworks.pageharbor.receipt.ReceiptField.TOTAL to "12.00",org.synapseworks.pageharbor.receipt.ReceiptField.TENDER to "20.00",org.synapseworks.pageharbor.receipt.ReceiptField.CHANGE to "8.00")
