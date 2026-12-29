@@ -68,9 +68,27 @@ internal object ImportCropDetector {
         }
         val background = percentile(perimeter, .75f)
         val paper = percentile(center, .65f)
-        if (paper - background < 26) return null
-        val threshold = background + maxOf(14, (paper - background) / 3)
-        val component = largestRegion(light, width, height, threshold, checkActive) ?: return null
+        val contrast = paper - background
+        if (contrast < 16) return null
+        val weak = contrast < 26
+        // A faint edge needs a quiet surround as well as print inside the outline.
+        if (weak && background - percentile(perimeter, .25f) > contrast / 3) return null
+        val threshold = background + if (weak) contrast / 2 else maxOf(14, contrast / 3)
+        val lower = background + maxOf(12, contrast / 6)
+        val component = largestRegion(light, width, height, threshold, checkActive, bridge = false)
+        val primary = component?.let { outline(it, width, height, strict = weak, light, minOf(paper - 45, threshold)) }
+        if (primary != null && (weak || !hasShadedEdge(primary, light, width, height, lower))) return primary
+
+        // Retry only for printed sheets. A shallow shadow can separate part of the sheet
+        // from the bright mask. Full-width receipt rules can split it into many regions.
+        val expanded = largestRegion(light, width, height, minOf(lower, threshold), checkActive, bridge = true)
+            ?: return null
+        return outline(expanded, width, height, strict = true, light, minOf(paper - 45, lower))
+    }
+
+    private fun outline(
+        component: IntArray, width: Int, height: Int, strict: Boolean, light: ByteArray, inkLevel: Int,
+    ): PageCrop? {
         val left = IntArray(height) { width }
         val right = IntArray(height) { -1 }
         val top = IntArray(width) { height }
@@ -83,8 +101,8 @@ internal object ImportCropDetector {
             top[x] = minOf(top[x], y)
             bottom[x] = maxOf(bottom[x], y)
         }
-        val xRange = supportedMiddle(top, bottom, height) ?: return null
-        val yRange = supportedMiddle(left, right, width) ?: return null
+        val xRange = supportedMiddle(top, bottom, height, strict) ?: return null
+        val yRange = supportedMiddle(left, right, width, strict) ?: return null
         val topEdge = fit(top, xRange, height) ?: return null
         val bottomEdge = fit(bottom, xRange, height) ?: return null
         val leftEdge = fit(left, yRange, width) ?: return null
@@ -98,17 +116,59 @@ internal object ImportCropDetector {
             corner(rightEdge, bottomEdge), corner(leftEdge, bottomEdge),
         )
         if (corners.any { it.x !in .004f.. .996f || it.y !in .004f.. .996f }) return null
-        if (component.size < width * height / 4) {
-            // Recover only text-heavy pages meeting the original 25% area floor.
-            // A small isolated patch or a hollow frame is insufficient.
-            val twiceArea = corners.indices.sumOf { i ->
-                val a = corners[i]
-                val b = corners[(i + 1) % corners.size]
-                (a.x * b.y - a.y * b.x).toDouble()
+        val crop = runCatching { PageCrop(corners) }.getOrNull() ?: return null
+        if (!strict && component.size >= width * height / 4) return crop
+        val area = corners.indices.sumOf { i ->
+            val a = corners[i]
+            val b = corners[(i + 1) % corners.size]
+            (a.x * b.y - a.y * b.x).toDouble()
+        } / 2
+        if (area < (if (strict) .12 else .25) || component.size < area * width * height * .75) return null
+        if (strict) {
+            // Require support near all corners, not merely a fit through the middle.
+            val tolerance = maxOf(2f, width * .025f)
+            if (corners.any { corner ->
+                val y = corner.y * (height - 1)
+                val x = corner.x * (width - 1)
+                val margin = maxOf(2, height / 40)
+                (maxOf(0, y.roundToInt() - margin)..minOf(height - 1, y.roundToInt() + margin)).none {
+                    abs(left[it] - x) <= tolerance || abs(right[it] - x) <= tolerance
+                }
+            }) return null
+            var lines = 0
+            var ink = false
+            for (y in yRange) {
+                val inset = (right[y] - left[y]) / 10
+                var count = 0
+                for (x in left[y]+inset..right[y]-inset) {
+                    if ((light[y*width+x].toInt() and 255) < inkLevel) count++
+                }
+                val printed = count >= maxOf(3, inset / 2)
+                if (printed && !ink) lines++
+                ink = printed
             }
-            if (twiceArea < 0.5 || component.size < twiceArea * width * height * 0.375) return null
+            if (lines < 2) return null
         }
-        return runCatching { PageCrop(corners) }.getOrNull()
+        return crop
+    }
+
+    private fun hasShadedEdge(crop: PageCrop, light: ByteArray, width: Int, height: Int, lower: Int): Boolean {
+        // Probe just outside fitted sides. A continuous lighter band may be the shaded
+        // part of this page, so do not crop it off at an internal illumination boundary.
+        return crop.corners.indices.any { i ->
+            val a = crop.corners[i]
+            val b = crop.corners[(i + 1) % 4]
+            // Sample each pixel along the central span. Sparse probes can all land
+            // on periodic receipt rules, hiding a shaded column outside this fit.
+            val length = maxOf(abs(b.x - a.x) * (width - 1), abs(b.y - a.y) * (height - 1))
+            val steps = maxOf(1, (length * .6f).roundToInt())
+            (0..steps).count { step ->
+                val f = .2f + .6f * step / steps
+                val x = ((a.x + (b.x-a.x)*f) * (width-1) + (b.y-a.y)*6).roundToInt()
+                val y = ((a.y + (b.y-a.y)*f) * (height-1) - (b.x-a.x)*6).roundToInt()
+                x in 0 until width && y in 0 until height && (light[y*width+x].toInt() and 255) >= lower
+            } * 7 >= (steps + 1) * 5
+        }
     }
 
     private fun percentile(histogram: IntArray, fraction: Float): Int {
@@ -123,13 +183,28 @@ internal object ImportCropDetector {
         height: Int,
         threshold: Int,
         checkActive: () -> Unit,
+        bridge: Boolean,
     ): IntArray? {
         val bright = BooleanArray(light.size) { (light[it].toInt() and 255) >= threshold }
+        if (bridge) {
+            val maxGap = maxOf(2, height / 80)
+            for (x in 0 until width) {
+                if (x % 32 == 0) checkActive()
+                var last = -height
+                for (y in 0 until height) {
+                    if (!bright[y * width + x]) continue
+                    if (y - last in 2..maxGap + 1) {
+                        for (row in last + 1 until y) bright[row * width + x] = true
+                    }
+                    last = y
+                }
+            }
+        }
         val queue = IntArray(light.size)
         var largest: IntArray? = null
         // Dark print is absent from the flood fill. Require at least 75% bright
         // coverage of the minimum page, then check its actual outline after fitting.
-        val minimumArea = width * height * 3 / 16
+        val minimumArea = if (bridge) width * height * 9 / 100 else width * height * 3 / 16
         for (start in bright.indices) {
             if (start % 8192 == 0) checkActive()
             if (!bright[start]) continue
@@ -156,10 +231,13 @@ internal object ImportCropDetector {
         return largest
     }
 
-    private fun supportedMiddle(first: IntArray, last: IntArray, depth: Int): IntRange? {
-        val start = first.indices.firstOrNull { last[it] - first[it] >= depth / 3 } ?: return null
-        val end = first.indices.last { last[it] - first[it] >= depth / 3 }
-        if (end - start < first.size * .42f) return null
+    private fun supportedMiddle(first: IntArray, last: IntArray, depth: Int, strict: Boolean): IntRange? {
+        // On a rotated ticket, short spans at either end trace the side, not the top.
+        val span = if (strict) maxOf(depth / 5, first.indices.maxOf { last[it] - first[it] } * 2 / 3)
+            else depth / 3
+        val start = first.indices.firstOrNull { last[it] - first[it] >= span } ?: return null
+        val end = first.indices.last { last[it] - first[it] >= span }
+        if (end - start < first.size * (if (strict) .15f else .42f)) return null
         val trim = ((end - start) * .2f).toInt()
         return (start + trim)..(end - trim)
     }

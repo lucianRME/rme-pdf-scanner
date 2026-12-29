@@ -86,6 +86,56 @@ class ImportCropGeometryTest {
         }
     }
 
+    @Test fun supportedNarrowAndShadedPaperRetainsEveryEdge() {
+        for ((dx,dy,shade) in listOf(Triple(36,138,0), Triple(90,41,0), Triple(97,67,0),
+            Triple(84,127,18), Triple(83,131,45))) {
+            val pixels = IntArray(width * height) { i ->
+                val x = i % width - width / 2
+                val y = i / width - height / 2
+                val value = when {
+                    abs(x) > dx || abs(y) > dy -> 70
+                    abs(x) < dx * .65 && abs(y) < dy * .77 && i / width % 11 < 2 -> 30
+                    shade == 18 -> 88
+                    shade == 45 && x < -20 -> 115
+                    else -> 228
+                }
+                0xff000000.toInt() or (value * 0x010101)
+            }
+            val crop = requireNotNull(ImportCropDetector.detect(width, height, pixels)) { "missing $dx $dy $shade" }
+            for ((i, c) in crop.corners.withIndex()) {
+                assertEquals((width/2 + if (i == 0 || i == 3) -dx else dx).toFloat(), c.x * (width-1), 1.2f)
+                assertEquals((height/2 + if (i < 2) -dy else dy).toFloat(), c.y * (height-1), 1.2f)
+            }
+        }
+    }
+
+    @Test fun evenlySpacedPrintCannotHideTheShadedThirdOfAPage() {
+        val pixels = IntArray(width * height) { i ->
+            val x = i % width
+            val y = i / width
+            val value = when {
+                x !in 24..216 || y !in 30..290 -> 70
+                (x in 35..87 || x in 96..205) && y in 40..280 && (y - 29) % 26 < 3 -> 30
+                x < 90 -> 113
+                else -> 240
+            }
+            0xff000000.toInt() or (value * 0x010101)
+        }
+        val crop = requireNotNull(ImportCropDetector.detect(width, height, pixels))
+        assertEquals(24f, crop.corners.first().x * (width - 1), 1f)
+    }
+
+    @Test fun faintBlankAndClippedNarrowPaperStayUncertain() {
+        for (edge in listOf(0, 60)) {
+            val pixels = IntArray(width*height) { i ->
+                val y = i / width
+                val x = i % width
+                if (y in edge..290 && x in 80..160) 0xffededed.toInt() else 0xffebebeb.toInt()
+            }
+            assertNull(ImportCropDetector.detect(width, height, pixels))
+        }
+    }
+
     private fun scene(page: PageCrop, weakContrast: Boolean = false): IntArray =
         IntArray(width * height) { index ->
             val px = (index % width).toFloat() / (width - 1)
