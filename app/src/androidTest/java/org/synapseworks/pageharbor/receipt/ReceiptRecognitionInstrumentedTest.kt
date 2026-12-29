@@ -23,7 +23,7 @@ internal object ReceiptFixture {
         return try { ByteArrayOutputStream().also { check(image.compress(Bitmap.CompressFormat.PNG,100,it)) }.toByteArray() }
         finally { if(image!==base) image.recycle();base.recycle() }
     }
-    fun extract(bytes: ByteArray, rotation: Int? = null): ReceiptExtraction? = CardRecognition.recognizePage({ByteArrayInputStream(bytes)},rotation)?.let { ReceiptParser.parse(it.text,it.layout) }
+    fun extract(bytes: ByteArray, rotation: Int? = null): ReceiptExtraction? = CardRecognition.recognizePrintedPage({ByteArrayInputStream(bytes)},rotation)?.let { ReceiptParser.parse(it.text,it.layout) }
 }
 
 class ReceiptRecognitionInstrumentedTest {
@@ -44,13 +44,13 @@ class ReceiptRecognitionInstrumentedTest {
     @Test fun inputStreamsCloseOnSuccessMalformedLimitAndCancellation() {
         val bytes=ReceiptFixture.bytes();var closed=0
         fun open(b:ByteArray) = object:ByteArrayInputStream(b) { override fun close() { closed++;super.close() } }
-        assertNotNull(CardRecognition.recognizePage({open(bytes)}));assertEquals(1,closed)
-        assertNull(CardRecognition.recognizePage({open(byteArrayOf(1,2,3))}));assertEquals(2,closed)
+        assertNotNull(CardRecognition.recognizePrintedPage({open(bytes)}));assertEquals(1,closed)
+        assertNull(CardRecognition.recognizePrintedPage({open(byteArrayOf(1,2,3))}));assertEquals(2,closed)
         var checks=0
-        try { CardRecognition.recognizePage({open(bytes)},check={ if(++checks==3) throw kotlinx.coroutines.CancellationException() });fail() }
+        try { CardRecognition.recognizePrintedPage({open(bytes)},check={ if(++checks==3) throw kotlinx.coroutines.CancellationException() });fail() }
         catch(_:kotlinx.coroutines.CancellationException) { assertEquals(3,closed) }
         val extreme=Bitmap.createBitmap(17000,1,Bitmap.Config.ARGB_8888);val out=ByteArrayOutputStream()
-        extreme.compress(Bitmap.CompressFormat.PNG,100,out);extreme.recycle();assertNull(CardRecognition.recognizePage({open(out.toByteArray())}));assertEquals(4,closed)
+        extreme.compress(Bitmap.CompressFormat.PNG,100,out);extreme.recycle();assertNull(CardRecognition.recognizePrintedPage({open(out.toByteArray())}));assertEquals(4,closed)
     }
     @Test fun canceledPhysicalWorkerClosesExactlyOnceAndSharedCardWorkerCannotOverlap() {
         val bytes=ReceiptFixture.bytes();val entered=CountDownLatch(1);val release=CountDownLatch(1);val secondEntered=CountDownLatch(1)

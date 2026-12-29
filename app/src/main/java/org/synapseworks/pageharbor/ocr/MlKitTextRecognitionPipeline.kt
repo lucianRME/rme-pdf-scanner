@@ -33,10 +33,27 @@ internal object MlKitTextRecognitionPipeline {
     ): MlKitPageRecognitionResult {
         val bitmap = decodeBoundedBitmap(page) ?: return MlKitPageRecognitionResult.ImageUnreadable
         return try {
+            recognizeBitmap(recognizer, bitmap, page.rotationDegrees, recoverTableCells)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /** The caller owns the bounded input until the synchronous recognition completes. */
+    fun recognizeBitmap(
+        recognizer: TextRecognizer,
+        bitmap: Bitmap,
+        rotationDegrees: Int,
+        recoverTableCells: Boolean,
+    ): MlKitPageRecognitionResult {
+        if (OcrBitmapDecodePolicy.calculateInSampleSize(bitmap.width, bitmap.height) != 1) {
+            return MlKitPageRecognitionResult.ImageUnreadable
+        }
+        return try {
             val result = Tasks.await(
-                recognizer.process(InputImage.fromBitmap(bitmap, page.rotationDegrees)),
+                recognizer.process(InputImage.fromBitmap(bitmap, rotationDegrees)),
             )
-            val swapsDimensions = page.rotationDegrees == 90 || page.rotationDegrees == 270
+            val swapsDimensions = rotationDegrees == 90 || rotationDegrees == 270
             val layoutBlocks = result.textBlocks.map { block ->
                 OcrTextBlock(
                     lines = block.lines.map { it.toOcrLine() },
@@ -51,7 +68,7 @@ internal object MlKitTextRecognitionPipeline {
                 .filter(Float::isFinite)
                 .sorted()
                 .toList()
-            val tableRecovery = if (recoverTableCells && page.rotationDegrees == 0) {
+            val tableRecovery = if (recoverTableCells && rotationDegrees == 0) {
                 OcrTableCellRecovery(bitmap.width, bitmap.height) { bounds, height, target ->
                     readCrop(recognizer, bitmap, bounds, height, target)
                 }
@@ -73,8 +90,6 @@ internal object MlKitTextRecognitionPipeline {
             )
         } catch (_: Exception) {
             MlKitPageRecognitionResult.RecognitionFailed
-        } finally {
-            bitmap.recycle()
         }
     }
 

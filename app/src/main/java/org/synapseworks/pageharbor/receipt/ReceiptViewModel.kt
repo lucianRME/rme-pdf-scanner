@@ -80,7 +80,7 @@ internal class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private fun recognizeReceipt(open: () -> java.io.InputStream?, rotation: Int? = null, check: () -> Unit): ReceiptExtraction? {
-        val page = CardRecognition.recognizePage(open,rotation,check) ?: return null
+        val page = CardRecognition.recognizePrintedPage(open,rotation,check) ?: return null
         return ReceiptParser.parse(page.text,page.layout,check=check)
     }
     private suspend fun recognize(token: ReceiptToken, operation: ((() -> Unit)) -> ReceiptExtraction?): ReceiptExtraction? =

@@ -17,12 +17,18 @@ internal object CardRecognition {
     const val MAX_BYTES = 16 * 1024 * 1024
     /** Snapshot bounds the provider once; the existing OCR engine may safely reopen this memory. */
     fun recognize(open: () -> InputStream?, rotation: Int? = null, check: () -> Unit = {}, engine: OcrEngine = MlKitOcrEngine()): ContactSuggestions? {
-        val result = recognizePage(open, rotation, check, engine) ?: return null
+        val result = recognizePrintedPage(open, rotation, check, engine) ?: return null
         return ContactSuggestionsParser.parse(result.text, result.layout, check)
     }
 
-    /** Shared bounded acquisition/EXIF/OCR path; callers interpret the engine-neutral page. */
+    /** Receipts and business cards need only one recognition pass on the upright input. */
+    fun recognizePrintedPage(
+        open: () -> InputStream?, rotation: Int? = null, check: () -> Unit = {}, engine: OcrEngine = MlKitOcrEngine(),
+    ): OcrPageResult? = recognizePage(open, rotation, check, engine, directBitmap = true)
+
+    /** Table readings must use identical normalization with and without refinement. */
     fun recognizePage(open: () -> InputStream?, rotation: Int? = null, check: () -> Unit = {}, engine: OcrEngine = MlKitOcrEngine(),
+        directBitmap: Boolean = false,
         withSource: ((OcrPageResult, ByteArray, Int, DocumentPageRotation) -> Unit)? = null): OcrPageResult? {
         if(rotation != null && rotation !in setOf(0, 90, 180, 270)) return null
         check()
@@ -56,6 +62,13 @@ internal object CardRecognition {
                     270 -> DocumentPageRotation.DEGREES_270; else -> DocumentPageRotation.DEGREES_0 }
             upright = transform(bitmap, orientation, turn)
             check()
+            // Keep the encoded-source contract for table recovery and injected OCR engines.
+            if (directBitmap && engine is MlKitOcrEngine && withSource == null) {
+                if (upright !== bitmap) bitmap.recycle()
+                val result = engine.recognizeUpright(upright)
+                check()
+                return result
+            }
             val output = ByteArrayOutputStream()
             val bounded = object : java.io.OutputStream() {
                 override fun write(value: Int) { if(output.size() >= MAX_BYTES) throw java.io.IOException("Card image limit"); output.write(value) }

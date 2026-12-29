@@ -37,12 +37,31 @@ class MlKitOcrEngine(private val recoverTableCells: Boolean = true) : OcrEngine 
         }
     }
 
+    /** Already oriented and sampled by the camera tool. No intermediate JPEG or second decode. */
+    internal fun recognizeUpright(bitmap: android.graphics.Bitmap): OcrPageResult? {
+        val recognizer = try {
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        } catch (_: Exception) {
+            return null
+        }
+        return try {
+            val result = MlKitTextRecognitionPipeline.recognizeBitmap(recognizer, bitmap, 0, recoverTableCells)
+            pageResult(0, result).takeIf { it.error == null }
+        } finally {
+            recognizer.close()
+        }
+    }
+
     private fun recognizePage(
         recognizer: com.google.mlkit.vision.text.TextRecognizer,
         pageIndex: Int,
         page: OcrPage,
     ): OcrPageResult {
-        return when (val result = MlKitTextRecognitionPipeline.recognize(recognizer, page, recoverTableCells)) {
+        return pageResult(pageIndex, MlKitTextRecognitionPipeline.recognize(recognizer, page, recoverTableCells))
+    }
+
+    private fun pageResult(pageIndex: Int, result: MlKitPageRecognitionResult): OcrPageResult {
+        return when (result) {
             MlKitPageRecognitionResult.ImageUnreadable -> OcrPageResult(
                 pageIndex = pageIndex,
                 text = "",
