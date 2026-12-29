@@ -157,6 +157,7 @@ class PdfViewerActivity : FragmentActivity() {
 
     @Composable private fun Reader(uri: Uri?, active: Boolean) {
         val list = rememberLazyListState()
+        val visiblePage = remember(list) { derivedStateOf { list.firstVisibleItemIndex + 1 } }
         var zoom by rememberSaveable { mutableFloatStateOf(1f) }
         var fullscreen by rememberSaveable { mutableStateOf(false) }
         var client by remember { mutableStateOf<PdfDisplayClient?>(null) }
@@ -179,9 +180,12 @@ class PdfViewerActivity : FragmentActivity() {
             catch (_: Exception) { failed = true }
             finally { client = null; owner?.close() }
         }
-        DisposableEffect(fullscreen, active) {
+        // The system's first immersive-mode prompt temporarily takes focus. Showing the
+        // bars on focus loss dismisses that prompt, then immediately opens it again.
+        // Keep the bars tied to reader lifetime. Focus still gates all document content.
+        DisposableEffect(fullscreen) {
             val controller = WindowCompat.getInsetsController(window, window.decorView)
-            if (fullscreen && active) controller.hide(WindowInsetsCompat.Type.systemBars())
+            if (fullscreen) controller.hide(WindowInsetsCompat.Type.systemBars())
             onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
         }
         val open = client
@@ -212,7 +216,7 @@ class PdfViewerActivity : FragmentActivity() {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = ::finish) { Icon(Icons.Default.Close, stringResource(R.string.viewer_close)) }
                     Text(if (open == null) stringResource(R.string.viewer_title) else
-                        stringResource(R.string.viewer_position, (list.firstVisibleItemIndex + 1).coerceAtMost(open.count), open.count),
+                        stringResource(R.string.viewer_position, visiblePage.value.coerceAtMost(open.count), open.count),
                         Modifier.weight(1f))
                     IconButton(onClick = { zoom = (zoom / 1.5f).coerceAtLeast(1f) }, enabled = zoom > 1f) {
                         Icon(Icons.Default.Remove, stringResource(R.string.viewer_zoom_out))
