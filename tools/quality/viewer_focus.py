@@ -28,7 +28,11 @@ def focus():
 
 
 def controls(packages):
-    raw = shell("uiautomator", "dump", "/dev/tty")
+    # The adb shell transport need not have a controlling terminal.
+    raw = subprocess.check_output(
+        ["adb", "-s", args.serial, "exec-out", "uiautomator", "dump", "/dev/tty"],
+        text=True, timeout=30,
+    )
     if "</hierarchy>" not in raw:
         raise RuntimeError("No current hierarchy. Check for repeated system focus changes.")
     tree = ElementTree.fromstring(raw[raw.index("<?xml"):raw.index("</hierarchy>") + 12])
