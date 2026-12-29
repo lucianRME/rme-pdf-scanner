@@ -26,6 +26,37 @@ import org.synapseworks.pageharbor.ocr.persistence.BundledLatinOcrResultMapper
 class MlKitOcrEngineTest {
     private val engine = MlKitOcrEngine()
 
+    @Test fun measureLiteralRecognitionWithoutFoldingAccents() {
+        val fixtures = listOf("First marker", "Second page", "Șase țări și țărani", "Măr și pâine")
+        val results = engine.recognize(fixtures.map(::pageWithText)).pages
+        assertEquals(fixtures.size, results.size)
+        fun <T> distance(a: List<T>, b: List<T>): Int {
+            var row = IntArray(b.size + 1) { it }
+            a.forEachIndexed { i, token ->
+                val next = IntArray(row.size)
+                next[0] = i + 1
+                b.forEachIndexed { j, other ->
+                    next[j + 1] = minOf(next[j] + 1, row[j + 1] + 1, row[j] + if (token == other) 0 else 1)
+                }
+                row = next
+            }
+            return row.last()
+        }
+        results.forEachIndexed { i, page ->
+            assertNull(page.error)
+            val expected = fixtures[i]
+            val actual = Normalizer.normalize(page.text.trim(), Normalizer.Form.NFC)
+            val words = expected.split(" ")
+            val charsWrong = distance(expected.toList(), actual.toList())
+            val wordsWrong = distance(words, actual.split(" "))
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendStatus(0,
+                android.os.Bundle().apply {
+                    putString("ocr_fixture_$i", "$charsWrong/${expected.length} $wordsWrong/${words.size}")
+                })
+            assertTrue("Unexpectedly high character error on fixture $i", charsWrong * 4 <= expected.length)
+        }
+    }
+
     @Test
     fun recognizesOneEnglishPage() {
         val result = engine.recognize(listOf(pageWithText("Harbor")))
