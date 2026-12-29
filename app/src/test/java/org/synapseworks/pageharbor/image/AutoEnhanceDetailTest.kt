@@ -6,6 +6,31 @@ import org.junit.Test
 class AutoEnhanceDetailTest {
     private fun grey(n: Int) = -0x1000000 or (n * 0x010101)
 
+    @Test fun directionalLimitMatchesTwoSidedClampWithAndWithoutManualAdjustments() {
+        val random = kotlin.random.Random(91)
+        val inputs = IntArray(8192) { random.nextInt() } +
+            intArrayOf(0, -1, 0x7f00ff02, 0x1001feff, 0x00ff2040)
+        for (shift in listOf(-255, -19, -1, 0, 1, 19, 255)) {
+            val plan = DocumentRowFilterPlan(DocumentFilter.AUTO_ENHANCE, IntArray(256) { shift })
+            for (manual in listOf(ManualImageAdjustments(), ManualImageAdjustments(-8, 24))) {
+                val expected = IntArray(inputs.size) { i ->
+                    val pixel = inputs[i]
+                    val r = pixel ushr 16 and 255
+                    val g = pixel ushr 8 and 255
+                    val b = pixel and 255
+                    val delta = shift.coerceIn(
+                        minOf(0, 1 - minOf(r, g, b)),
+                        maxOf(0, 254 - maxOf(r, g, b)),
+                    )
+                    manual.apply(pixel + delta * 0x010101)
+                }
+                val result = inputs.copyOf()
+                DocumentImageFilterEngine.applyRowFilterInPlace(result, plan, manual)
+                assertArrayEquals(expected, result)
+            }
+        }
+    }
+
     @Test fun weakSignatureInTheTopFourPercentSurvives() {
         val pixels = IntArray(1000) { i ->
             grey(when {

@@ -101,6 +101,9 @@ object DocumentImageFilterEngine {
     }
 
     internal fun applyRowFilterInPlace(pixels: IntArray, plan: DocumentRowFilterPlan, adjustments: ManualImageAdjustments = ManualImageAdjustments(), ensureActive: () -> Unit = {}) {
+        val neutral = adjustments.isNeutral
+        val offsets = plan.toneOffsets
+        val filter = plan.filter
         pixels.indices.forEach { index ->
             if (index and 0x3fff == 0) ensureActive()
             val value = pixels[index]
@@ -108,7 +111,7 @@ object DocumentImageFilterEngine {
             val red = red(value)
             val green = green(value)
             val blue = blue(value)
-            pixels[index] = when (plan.filter) {
+            pixels[index] = when (filter) {
                 DocumentFilter.ORIGINAL -> value
                 DocumentFilter.GRAYSCALE -> {
                     val luminance = luminance(red, green, blue)
@@ -124,11 +127,12 @@ object DocumentImageFilterEngine {
 
                 DocumentFilter.AUTO_ENHANCE -> {
                     // A shared shift preserves ink colour. Avoid driving any channel into saturation.
-                    val shift = checkNotNull(plan.toneOffsets)[luminance(red, green, blue)]
-                    val delta = shift.coerceIn(
-                        minOf(0, 1 - minOf(red, green, blue)),
-                        maxOf(0, 254 - maxOf(red, green, blue)),
-                    )
+                    val shift = checkNotNull(offsets)[luminance(red, green, blue)]
+                    val delta = when {
+                        shift < 0 -> maxOf(shift, minOf(0, 1 - minOf(red, green, blue)))
+                        shift > 0 -> minOf(shift, maxOf(0, 254 - maxOf(red, green, blue)))
+                        else -> 0
+                    }
                     argb(alpha, red + delta, green + delta, blue + delta)
                 }
 
@@ -157,7 +161,7 @@ object DocumentImageFilterEngine {
                 DocumentFilter.CREASE_STAIN_BALANCED_V1,
                 DocumentFilter.CREASE_STAIN_STRONG_V1 -> error("This filter requires spatial row context.")
             }
-            pixels[index] = adjustments.apply(pixels[index])
+            if (!neutral) pixels[index] = adjustments.apply(pixels[index])
         }
     }
 
