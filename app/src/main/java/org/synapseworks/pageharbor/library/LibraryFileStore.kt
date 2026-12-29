@@ -6,10 +6,13 @@ import org.synapseworks.pageharbor.image.ManualImageAdjustments
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.SyncFailedException
 import java.nio.file.Files
 import java.nio.file.FileVisitResult
 import java.nio.file.LinkOption
@@ -133,6 +136,7 @@ internal open class LibraryFileStore(
         }
 
         val prepared = mutableListOf<PreparedLibraryPage>()
+        var unpublished = staging
         try {
             sources.forEachIndexed { index, source ->
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -217,10 +221,17 @@ internal open class LibraryFileStore(
                 adjustments = prepared.first().adjustments,
                 annotations = prepared.first().annotations,
             )
+            // Persist each file and its directory entry before Room can reference this revision.
+            syncDirectory(staging)
             if (!staging.renameTo(completed)) {
                 staging.deleteRecursivelySafely(root)
                 return@withContext LibraryResult.Failure(LibraryError.STORAGE_UNAVAILABLE)
             }
+            unpublished = completed
+            syncDirectory(revisionsRoot)
+            syncDirectory(revisionsRoot.parentFile!!)
+            syncDirectory(root)
+            syncDirectory(root.parentFile!!)
             val completedPages = prepared.map { page ->
                 page.copy(
                     relativePath = relativePath(File(completed, File(page.relativePath).name)),
@@ -247,10 +258,10 @@ internal open class LibraryFileStore(
                 warning = if (thumbnailCreated) null else LibraryWarning.THUMBNAIL_UNAVAILABLE,
             )
         } catch (error: kotlinx.coroutines.CancellationException) {
-            staging.deleteRecursivelySafely(root)
+            unpublished.deleteRecursivelySafely(root)
             throw error
         } catch (_: Exception) {
-            staging.deleteRecursivelySafely(root)
+            unpublished.deleteRecursivelySafely(root)
             LibraryResult.Failure(LibraryError.STORAGE_UNAVAILABLE)
         }
     }
@@ -457,6 +468,15 @@ internal open class LibraryFileStore(
     private fun relativePath(file: File): String =
         root.canonicalFile.toPath().relativize(file.canonicalFile.toPath()).toString()
 
+    private fun syncDirectory(directory: File) {
+        val fd = Os.open(directory.path, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(fd)
+        } finally {
+            Os.close(fd)
+        }
+    }
+
     private suspend fun copyBounded(
         openSource: () -> InputStream,
         destination: File,
@@ -477,6 +497,7 @@ internal open class LibraryFileStore(
                     digest.update(buffer, 0, count)
                 }
                 output.flush()
+                output.fd.sync()
             }
         }
         if (destination.isFile && destination.length() == total && total > 0L) {
@@ -486,6 +507,8 @@ internal open class LibraryFileStore(
         }
     } catch (error: CancellationException) {
         throw error
+    } catch (error: SyncFailedException) {
+        throw error // Destination storage failed, the source may still be readable.
     } catch (_: IOException) {
         CopyOutcome.Failed
     } catch (_: SecurityException) {
@@ -587,7 +610,7 @@ internal open class LibraryFileStore(
             try {
                 FileOutputStream(destination).use { output ->
                     finalBitmap.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_JPEG_QUALITY, output)
-                        .also { if (it) output.flush() }
+                        .also { if (it) output.fd.sync() }
                 }
             } finally {
                 if (finalBitmap !== transformed) finalBitmap.recycle()

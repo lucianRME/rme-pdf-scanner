@@ -20,6 +20,18 @@ import org.junit.runner.RunWith
 class LibrarySchemaTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
+    @Test
+    fun productionWriterSyncsEachLibraryCommit() {
+        val database = LibraryDatabase.get(context)
+        // A transaction pins the query to the writer, instead of an arbitrary WAL reader.
+        database.runInTransaction {
+            database.openHelper.writableDatabase.query("PRAGMA synchronous").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue("Expected FULL or EXTRA", cursor.getInt(0) >= 2)
+            }
+        }
+    }
+
     @After
     fun cleanUp() {
         context.deleteDatabase(MIGRATION_DATABASE_NAME)
