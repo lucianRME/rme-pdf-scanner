@@ -193,8 +193,8 @@ android {
         buildConfigField("String", "SYNC_SIGNER_SHA256", "\"\"")
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.9.1"
+        versionCode = 26
+        versionName = "1.9.2"
 
         // Gradle generates the test manifest's instrumentation entry. Explicit
         // SDK runner builds are synthetic tests only; the default stays AndroidX.
