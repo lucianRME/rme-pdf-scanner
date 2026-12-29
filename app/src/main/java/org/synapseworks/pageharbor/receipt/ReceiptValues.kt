@@ -19,7 +19,7 @@ internal object ReceiptValues {
     val currencies = setOf("EUR", "USD", "GBP", "CAD", "AUD", "RON", "CHF")
     fun safe(value: String): Boolean = org.synapseworks.pageharbor.businesscard.safeContactValue(value,256)
     fun currency(value: String): String? = when(val s = value.trim().uppercase(Locale.ROOT)) {
-        "€" -> "EUR"; "£" -> "GBP"; "US$" -> "USD"; "CA$" -> "CAD"; "AU$" -> "AUD"
+        "€" -> "EUR"; "LEI" -> "RON"; "£" -> "GBP"; "US$" -> "USD"; "CA$" -> "CAD"; "AU$" -> "AUD"
         else -> s.takeIf { it in currencies }
     }
     fun amount(value: String, rule: ReceiptDecimal = ReceiptDecimal.AUTO): String? {
@@ -53,8 +53,8 @@ internal object ReceiptValues {
         return try {
             if(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}").matches(s)) LocalDate.parse(s).takeIf { it.year in 1..9999 }?.toString()
             else {
-                val m = Regex("([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})").matchEntire(s) ?: return null
-                val a = m.groupValues[1].toInt(); val b = m.groupValues[2].toInt(); val y = m.groupValues[3].toInt()
+                val m = Regex("([0-9]{1,2})([./-])([0-9]{1,2})\\2([0-9]{4})").matchEntire(s) ?: return null
+                val a = m.groupValues[1].toInt(); val b = m.groupValues[3].toInt(); val y = m.groupValues[4].toInt()
                 if(y !in 1..9999) return null
                 val dmy = when(order) { ReceiptDateOrder.DMY -> true; ReceiptDateOrder.MDY -> false
                     ReceiptDateOrder.AUTO -> when { a > 12 || a == b -> true; b > 12 -> false; else -> return null } }

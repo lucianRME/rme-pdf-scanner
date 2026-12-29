@@ -18,10 +18,23 @@ internal data class ReceiptExtraction(val source: String, val rows: List<Receipt
 }
 
 internal object ReceiptParser {
-    private val moneyLabel = Regex("^(sub\\s*total|grand\\s+total|total(?:\\s+due)?|amount\\s+due|tax|vat|cash|tender(?:ed)?|card|paid|change|discount|refund)\\b\\s*:?\\s*", RegexOption.IGNORE_CASE)
-    private val merchantLabel = Regex("^(merchant|store)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
-    private val datePattern = Regex("(?<![0-9])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}/[0-9]{1,2}/[0-9]{4})(?![0-9])")
-    private val currencyPattern = Regex("(?<![A-Za-z])(?:EUR|USD|GBP|CAD|AUD|RON|CHF|US\\$|CA\\$|AU\\$)(?![A-Za-z])|[€£$]")
+    // Match compound labels before TOTAL. A tax summary is not the amount paid.
+    private val moneyLabels = listOf(
+        ReceiptField.SUBTOTAL to "sub\\s*total",
+        ReceiptField.TAX to "(?:total\\s+)?(?:tax|vat|tva)(?:\\s+total)?",
+        ReceiptField.CHANGE to "change(?:\\s+due)?|rest",
+        ReceiptField.DISCOUNT to "discount|reducere|reduceri",
+        ReceiptField.REFUND to "refund|retur|rambursare",
+        ReceiptField.TENDER to "cash(?:\\s+tendered)?|tender(?:ed)?|card|paid|numerar|plată\\s+card|plata\\s+card",
+        ReceiptField.TOTAL to "grand\\s+total|total(?:\\s+(?:due|de\\s+plat[ăa]))?|amount\\s+due|de\\s+plat[ăa]",
+    ).map { (field, label) -> field to Regex("^(?:$label)\\b\\s*:?\\s*", RegexOption.IGNORE_CASE) }
+    private val merchantLabel = Regex("^(merchant|store|comerciant|magazin)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val datePattern = Regex("(?<![0-9])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}([./-])[0-9]{1,2}\\1[0-9]{4})(?![0-9])")
+    private val dateLabel = Regex("^(?:(?:transaction\\s+)?date|data(?:\\s+tranzac[tț]iei)?)\\b\\s*:?\\s*(?=[0-9])", RegexOption.IGNORE_CASE)
+    private val timeSuffix = Regex("(?:ora\\s*:?\\s*)?[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?", RegexOption.IGNORE_CASE)
+    private val currencyPattern = Regex("(?<![\\p{L}])(?:EUR|USD|GBP|CAD|AUD|RON|LEI|CHF|US\\$|CA\\$|AU\\$)(?![\\p{L}])|[€£$]", RegexOption.IGNORE_CASE)
+    private val leader = Regex("^\\.{2,}\\s*")
+    private val taxRate = Regex("^@?\\s*[0-9]{1,2}(?:[.,][0-9]{1,2})?\\s*%\\s*:?\\s*")
     private val amountPattern = Regex("(?<![A-Za-z0-9.,])(?:\\([0-9][0-9.,]*\\)|[+-]?[0-9][0-9.,]*)(?![A-Za-z0-9.,%])")
     fun parse(text: String, layout: OcrPageLayout? = null, rules: ReceiptRules = ReceiptRules(), check: () -> Unit = {}): ReceiptExtraction? {
         if(text.length > 32768 || text.lineSequence().count() > 256) return null
@@ -34,8 +47,8 @@ internal object ReceiptParser {
     private fun rows(lines: List<OcrTextLine>, check: () -> Unit): List<ReceiptRow> {
         val result = mutableListOf<ReceiptRow>()
         val indexed = lines.mapIndexed { i,l -> ReceiptRow(listOf(i), l.text, l.bounds) }
-        if(indexed.any { it.bounds == null }) return indexed
-        for(row in indexed.sortedWith(compareBy<ReceiptRow> { it.bounds!!.top }.thenBy { it.bounds!!.left })) {
+        if (indexed.none { it.bounds != null }) return indexed
+        for(row in indexed.filter { it.bounds != null }.sortedWith(compareBy<ReceiptRow> { it.bounds!!.top }.thenBy { it.bounds!!.left })) {
             check(); val b = row.bounds!!
             val index = result.indexOfLast { r -> val a = r.bounds!!
                 (a.right <= b.left || b.right <= a.left) && abs((a.top+a.bottom-b.top-b.bottom)/2) <= minOf(a.bottom-a.top,b.bottom-b.top)*0.45f }
@@ -44,6 +57,11 @@ internal object ReceiptParser {
                 val parts=if(a.left <= b.left) listOf(old,row) else listOf(row,old)
                 result[index] = ReceiptRow(parts.flatMap { it.indices }, parts.joinToString(" ") { it.text }, OcrTextBounds(minOf(a.left,b.left),minOf(a.top,b.top),maxOf(a.right,b.right),maxOf(a.bottom,b.bottom)))
             }
+        }
+        // Preserve unplaced lines as separate evidence. Never pair them by proximity in the text.
+        if (indexed.any { it.bounds == null }) {
+            result += indexed.filter { it.bounds == null }
+            result.sortBy { it.indices.minOrNull() }
         }
         return result
     }
@@ -60,17 +78,19 @@ internal object ReceiptParser {
             check(); val s = row.text.trim()
             merchantLabel.matchEntire(s)?.let { labelledMerchant = true; add(ReceiptField.MERCHANT,it.groupValues[2],row) }
             // Transaction-labelled or standalone dates only; avoid expiry/order-number guesses.
-            if(s.matches(Regex("(?i)^(?:transaction\\s+)?date\\s*:?.*")) || datePattern.matches(s))
-                for(m in datePattern.findAll(s)) add(ReceiptField.DATE,m.value,row)
-            for(m in currencyPattern.findAll(s)) add(ReceiptField.CURRENCY,m.value,row)
-            val label = moneyLabel.find(s) ?: continue
-            val f = when(label.groupValues[1].lowercase().replace(Regex("\\s+"),"")) {
-                "subtotal" -> ReceiptField.SUBTOTAL; "tax","vat" -> ReceiptField.TAX
-                "change" -> ReceiptField.CHANGE; "discount" -> ReceiptField.DISCOUNT; "refund" -> ReceiptField.REFUND
-                "cash","tender","tendered","card","paid" -> ReceiptField.TENDER
-                else -> ReceiptField.TOTAL
+            val date = datePattern.find(s)
+            if (date != null && (dateLabel.containsMatchIn(s) || (date.range.first == 0 &&
+                    s.substring(date.range.last + 1).trim().let { it.isEmpty() || timeSuffix.matches(it) }))) {
+                for (m in datePattern.findAll(s)) add(ReceiptField.DATE, m.value, row)
             }
-            val rest = currencyPattern.replace(s.substring(label.range.last+1), "").trim()
+            for(m in currencyPattern.findAll(s)) add(ReceiptField.CURRENCY,m.value,row)
+            val (f, label) = moneyLabels.firstNotNullOfOrNull { (field, pattern) ->
+                pattern.find(s)?.let { field to it }
+            } ?: continue
+            val printed = currencyPattern.replace(s.substring(label.range.last + 1), " ").trim()
+            val amount = leader.replaceFirst(printed, "")
+            val rest = if (f == ReceiptField.TAX) taxRate.replaceFirst(amount, "") else amount
+            if (rest.isEmpty() && f == ReceiptField.TAX && taxRate.matches(amount)) continue
             val matches = amountPattern.findAll(rest).toList()
             // A row containing competing amounts or an OCR-corrupted suffix stays uncertain.
             if(matches.size == 1) {
@@ -82,7 +102,7 @@ internal object ReceiptParser {
         if(!labelledMerchant) {
             val first = rows.firstOrNull { it.text.isNotBlank() }
             first?.text?.trim()?.takeIf { s -> s.any(Char::isLetter) && s.none(Char::isDigit) &&
-                !s.matches(Regex("(?i)receipt|invoice|thank you|tax receipt")) && currencyPattern.find(s)==null && moneyLabel.find(s)==null && !s.contains(':')
+                !s.matches(Regex("(?i)receipt|invoice|thank you|tax receipt|bon fiscal|factură|factura")) && currencyPattern.find(s)==null && moneyLabels.none { it.second.containsMatchIn(s) } && !s.contains(':')
             }?.let { add(ReceiptField.MERCHANT,it,first) }
         }
         val currencyCandidates=candidates.getValue(ReceiptField.CURRENCY)
