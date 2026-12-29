@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
@@ -79,7 +80,7 @@ internal fun CapturePageGrid(
                     Text(stringResource(R.string.capture_page_grid), style = MaterialTheme.typography.titleLarge)
                 }
                 Text(
-                    stringResource(R.string.ocr_page_indicator, selectedIndex + 1, pages.size),
+                    stringResource(PrivacyR.string.ocr_page_indicator, selectedIndex + 1, pages.size),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelLarge,
                 )

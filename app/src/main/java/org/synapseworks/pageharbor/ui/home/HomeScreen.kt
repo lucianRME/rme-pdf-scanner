@@ -372,7 +372,7 @@ private fun ScanResultSummary(
                         enabled = !shareInProgress,
                         onClick = onSharePdf,
                     ) {
-                        Text(text = stringResource(R.string.pdf_share_action))
+                        Text(text = stringResource(PrivacyR.string.pdf_share_action))
                     }
                 }
                 if (resultSummary.jpegPageCount > 0) {

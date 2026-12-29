@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.ocr
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeSecondaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
@@ -157,7 +158,7 @@ internal fun OcrSpellingDialog(
                 }
             }
         },
-        dismissButton = { RmeTextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) } },
+        dismissButton = { RmeTextButton(onClick = onDismiss) { Text(stringResource(PrivacyR.string.library_cancel)) } },
         confirmButton = {
             if (review?.suggestions?.isNotEmpty() == true) {
                 RmePrimaryButton(

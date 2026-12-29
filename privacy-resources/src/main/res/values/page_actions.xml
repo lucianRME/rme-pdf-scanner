@@ -1,4 +1,36 @@
 <resources>
     <string name="remove_selected_page">Remove page %1$d</string>
     <string name="confirm_remove_page">Remove page %1$d of %2$d?</string>
+    <string name="editor_save_short">Save</string>
+    <string name="library_save_action">Save to RME</string>
+    <string name="library_save_changes_action">Save changes</string>
+    <string name="library_save_title">Save editable local document</string>
+    <string name="library_save_changes_title">Update saved document</string>
+    <string name="library_document_title_label">Document title</string>
+    <string name="library_save_supporting">Keep an editable copy in RME. Original files stay unchanged.</string>
+    <string name="ocr_lighting_warning">Page looks dark. Add light and retake it for clearer text.</string>
+    <string name="ocr_page_indicator">Page %1$d of %2$d</string>
+    <string name="ocr_previous_page_action">Previous page</string>
+    <string name="ocr_next_page_action">Next page</string>
+    <string name="ocr_document_preview_description">Document preview, page %1$d of %2$d</string>
+    <string name="preview_zoom_control">Page zoom</string>
+    <string name="page_rotate_action">Rotate clockwise</string>
+    <string name="page_remove_action">Remove page</string>
+    <string name="page_remove_final_disabled">A document must keep at least one page.</string>
+    <string name="page_move_earlier_action">Move earlier</string>
+    <string name="page_move_later_action">Move later</string>
+    <string name="document_action_edit">Edit</string>
+    <string name="document_action_more">More</string>
+    <string name="document_export_pdf">Export PDF</string>
+    <string name="document_quick_crop">Crop</string>
+    <string name="document_go_to_page">Go to page</string>
+    <string name="document_go">Go</string>
+    <string name="document_page_range">Page (1–%1$d)</string>
+    <string name="document_full_preview">Full-screen preview</string>
+    <string name="document_undo">Undo</string>
+    <string name="document_redo">Redo</string>
+    <string name="pdf_share_action">Share PDF</string>
+    <string name="filter_enhance">Enhance</string>
+    <string name="ocr_back_action">Back</string>
+    <string name="library_cancel">Cancel</string>
 </resources>

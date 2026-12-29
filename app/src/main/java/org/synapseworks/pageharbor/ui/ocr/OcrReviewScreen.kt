@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.ocr
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeFilterChip
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
@@ -145,7 +146,7 @@ fun OcrReviewScreen(
                         RmeIconButton(onClick = { if (showScan) showScan = false else request(PendingReviewAction.BACK) }) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.ocr_back_action),
+                                contentDescription = stringResource(PrivacyR.string.ocr_back_action),
                             )
                         }
                     },
@@ -264,7 +265,7 @@ fun OcrReviewScreen(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = onCancelEdit,
                         ) {
-                            Text(stringResource(R.string.library_cancel))
+                            Text(stringResource(PrivacyR.string.library_cancel))
                         }
                     }
                 } else {

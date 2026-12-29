@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.ocr
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
 
@@ -76,7 +77,7 @@ fun OcrBatchSetupDialog(
             }
         },
         dismissButton = {
-            RmeTextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) }
+            RmeTextButton(onClick = onDismiss) { Text(stringResource(PrivacyR.string.library_cancel)) }
         },
     )
 }

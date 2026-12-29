@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.sharesafe
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextField
@@ -917,14 +918,14 @@ private fun ShareSafeResultActions(
             onClick = onSave,
             enabled = !saving,
             modifier = modifier.heightIn(min = 48.dp),
-        ) { Icon(Icons.Default.Save, null); Text(stringResource(R.string.document_export_pdf)) }
+        ) { Icon(Icons.Default.Save, null); Text(stringResource(PrivacyR.string.document_export_pdf)) }
     }
     val share: @Composable (Modifier) -> Unit = { modifier ->
         RmeSecondaryButton(
             onClick = onShare,
             enabled = !saving,
             modifier = modifier.heightIn(min = 48.dp),
-        ) { Icon(Icons.Default.Share, null); Text(stringResource(R.string.pdf_share_action)) }
+        ) { Icon(Icons.Default.Share, null); Text(stringResource(PrivacyR.string.pdf_share_action)) }
     }
     if (stacked) {
         save(Modifier.fillMaxWidth())

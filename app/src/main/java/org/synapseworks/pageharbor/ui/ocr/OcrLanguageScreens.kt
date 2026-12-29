@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.ocr
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
@@ -80,7 +81,7 @@ fun OcrLanguageSettingsScreen(
                     RmeIconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.ocr_back_action),
+                            contentDescription = stringResource(PrivacyR.string.ocr_back_action),
                         )
                     }
                     Text(
@@ -227,7 +228,7 @@ fun OcrOperationDialog(
             }
         },
         dismissButton = {
-            RmeTextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) }
+            RmeTextButton(onClick = onDismiss) { Text(stringResource(PrivacyR.string.library_cancel)) }
         },
     )
 }

@@ -423,9 +423,9 @@ fun ScanResultScreen(
     val layoutActionsEnabled = reviewActionsEnabled && batchEditor?.state == null
     val shareEnabled = !sharing && !importing && !libraryWorking
     val librarySaveLabel = if (libraryDocument == null) {
-        R.string.library_save_action
+        PrivacyR.string.library_save_action
     } else {
-        R.string.library_save_changes_action
+        PrivacyR.string.library_save_changes_action
     }
 
     LaunchedEffect(libraryEventId) {
@@ -533,7 +533,7 @@ fun ScanResultScreen(
                             enabled = available,
                             modifier = Modifier.testTag("document-full-preview"),
                         ) {
-                            Icon(Icons.Default.Fullscreen, stringResource(R.string.document_full_preview))
+                            Icon(Icons.Default.Fullscreen, stringResource(PrivacyR.string.document_full_preview))
                         }
                     }
                     if (!tightTitle || historyState.canUndo || historyState.canRedo) {
@@ -546,7 +546,7 @@ fun ScanResultScreen(
                                 Icons.AutoMirrored.Filled.Undo,
                                 contentDescription = historyState.undoAction?.let {
                                     stringResource(R.string.history_undo, historyActionLabel(it))
-                                } ?: stringResource(R.string.document_undo),
+                                } ?: stringResource(PrivacyR.string.document_undo),
                             )
                         }
                         RmeIconButton(
@@ -558,7 +558,7 @@ fun ScanResultScreen(
                                 Icons.AutoMirrored.Filled.Redo,
                                 contentDescription = historyState.redoAction?.let {
                                     stringResource(R.string.history_redo, historyActionLabel(it))
-                                } ?: stringResource(R.string.document_redo),
+                                } ?: stringResource(PrivacyR.string.document_redo),
                             )
                         }
                     }
@@ -566,13 +566,13 @@ fun ScanResultScreen(
                         enabled = hasProcessablePages && shareEnabled,
                         onClick = onSharePdf,
                         modifier = Modifier.testTag("document-share-pdf"),
-                    ) { Icon(Icons.Default.Share, stringResource(R.string.pdf_share_action)) }
+                    ) { Icon(Icons.Default.Share, stringResource(PrivacyR.string.pdf_share_action)) }
                 },
                 navigationIcon = {
                     RmeIconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.ocr_back_action),
+                            contentDescription = stringResource(PrivacyR.string.ocr_back_action),
                         )
                     }
                 },
@@ -660,7 +660,7 @@ fun ScanResultScreen(
                         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                     ) {
                         Text(
-                            text = stringResource(R.string.ocr_lighting_warning),
+                            text = stringResource(PrivacyR.string.ocr_lighting_warning),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 .testTag("ocr-lighting-warning"),
                             style = MaterialTheme.typography.bodyMedium,
@@ -713,7 +713,7 @@ fun ScanResultScreen(
                             modifier = Modifier.testTag("document-exit-full-preview"),
                         ) { Icon(Icons.Default.Close, stringResource(R.string.document_close_full_preview)) }
                         Text(
-                            stringResource(R.string.ocr_page_indicator, selectedPageIndex + 1, documentPages.size),
+                            stringResource(PrivacyR.string.ocr_page_indicator, selectedPageIndex + 1, documentPages.size),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f),
                         )
@@ -1013,7 +1013,7 @@ private fun DocumentBottomBar(
             ) {
                 EditorAction(Icons.Default.Add, PrivacyR.string.document_action_add, showLabels, canAddPages,
                     onAdd, Modifier.weight(1f).testTag("document-add"))
-                EditorAction(Icons.Default.Edit, R.string.document_action_edit, showLabels, canEdit,
+                EditorAction(Icons.Default.Edit, PrivacyR.string.document_action_edit, showLabels, canEdit,
                     onEdit, Modifier.weight(1f).testTag("document-edit"))
                 RmePrimaryButton(
                     modifier = Modifier.weight(2.1f).heightIn(min = 48.dp).testTag("document-save-library"),
@@ -1025,15 +1025,15 @@ private fun DocumentBottomBar(
                         Text(save, textAlign = TextAlign.Center)
                     } else {
                         Text(
-                            stringResource(R.string.editor_save_short),
+                            stringResource(PrivacyR.string.editor_save_short),
                             Modifier.clearAndSetSemantics { contentDescription = save },
                             textAlign = TextAlign.Center,
                         )
                     }
                 }
-                EditorAction(Icons.Default.PictureAsPdf, R.string.document_export_pdf, showLabels, canExportPdf,
+                EditorAction(Icons.Default.PictureAsPdf, PrivacyR.string.document_export_pdf, showLabels, canExportPdf,
                     onExportPdf, Modifier.weight(1.45f).testTag("document-export-pdf"))
-                EditorAction(Icons.Default.MoreHoriz, R.string.document_action_more, showLabels, true,
+                EditorAction(Icons.Default.MoreHoriz, PrivacyR.string.document_action_more, showLabels, true,
                     onMore, Modifier.weight(1f).testTag("document-more"))
             }
         }
@@ -1073,7 +1073,7 @@ internal fun QuickEnhanceSheet(
     var filter by remember(page) { mutableStateOf(DocumentFilter.DOCUMENT_CLEANUP) }
     var before by remember(page) { mutableStateOf(false) }
     RmeModalBottomSheet(onDismissRequest = onDismiss) {
-        SheetContentColumn(title = stringResource(R.string.filter_enhance)) {
+        SheetContentColumn(title = stringResource(PrivacyR.string.filter_enhance)) {
             val previewFilter = if (before) DocumentFilter.ORIGINAL else filter
             FilteredDocumentPreview(
                 FilteredPreviewRequest(page.id.value, page.source.reference, previewFilter, page.rotation,
@@ -1192,29 +1192,29 @@ private fun DocumentEditSheet(
                     EditGroupHeading(R.string.document_edit_pages)
                     SheetActionRow(
                         icon = Icons.AutoMirrored.Filled.RotateRight,
-                        title = stringResource(R.string.page_rotate_action),
+                        title = stringResource(PrivacyR.string.page_rotate_action),
                         enabled = enabled,
                         onClick = { apply(onRotate) },
                     )
                     if (pageCount > 1) {
                         SheetActionRow(
                             icon = Icons.AutoMirrored.Filled.ArrowBack,
-                            title = stringResource(R.string.page_move_earlier_action),
+                            title = stringResource(PrivacyR.string.page_move_earlier_action),
                             enabled = enabled && selectedPageIndex > 0,
                             onClick = { apply { onMove(-1) } },
                         )
                         SheetActionRow(
                             icon = Icons.AutoMirrored.Filled.ArrowForward,
-                            title = stringResource(R.string.page_move_later_action),
+                            title = stringResource(PrivacyR.string.page_move_later_action),
                             enabled = enabled && selectedPageIndex < pageCount - 1,
                             onClick = { apply { onMove(1) } },
                         )
                     }
                     SheetActionRow(
                         icon = Icons.Default.Delete,
-                        title = stringResource(R.string.page_remove_action),
+                        title = stringResource(PrivacyR.string.page_remove_action),
                         supportingText = if (pageCount == 1) {
-                            stringResource(R.string.page_remove_final_disabled)
+                            stringResource(PrivacyR.string.page_remove_final_disabled)
                         } else {
                             null
                         },
@@ -1317,7 +1317,7 @@ private fun PageNavigator(
     var confirmRemove by remember(pageId, revision, enabled) { mutableStateOf(false) }
     var showJump by rememberSaveable { mutableStateOf(false) }
     var targetPage by rememberSaveable { mutableStateOf("") }
-    val pageLabel = stringResource(R.string.ocr_page_indicator, selectedPageIndex + 1, pageCount)
+    val pageLabel = stringResource(PrivacyR.string.ocr_page_indicator, selectedPageIndex + 1, pageCount)
     Row(
         modifier = Modifier.widthIn(max = PageHarborLayout.readingContentMaxWidth).fillMaxWidth()
             .padding(horizontal = 4.dp),
@@ -1329,13 +1329,13 @@ private fun PageNavigator(
         Row(Modifier.zIndex(1f), verticalAlignment = Alignment.CenterVertically) {
             if (pageCount > 1) {
                 RmeIconButton(enabled = selectedPageIndex > 0, onClick = { onSelectedPageChange(selectedPageIndex - 1) }) {
-                    Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.ocr_previous_page_action))
+                    Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(PrivacyR.string.ocr_previous_page_action))
                 }
             }
             Box(
                 Modifier.widthIn(min = 48.dp, max = 96.dp).heightIn(min = 48.dp)
                     .then(if (pageCount > 1) Modifier.clickable(
-                        role = Role.Button, onClickLabel = stringResource(R.string.document_go_to_page),
+                        role = Role.Button, onClickLabel = stringResource(PrivacyR.string.document_go_to_page),
                     ) { targetPage = (selectedPageIndex + 1).toString(); showJump = true } else Modifier)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 contentAlignment = Alignment.Center,
@@ -1350,7 +1350,7 @@ private fun PageNavigator(
             }
             if (pageCount > 1) {
                 RmeIconButton(enabled = selectedPageIndex < pageCount - 1, onClick = { onSelectedPageChange(selectedPageIndex + 1) }) {
-                    Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(R.string.ocr_next_page_action))
+                    Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(PrivacyR.string.ocr_next_page_action))
                 }
             }
         }
@@ -1362,18 +1362,18 @@ private fun PageNavigator(
                 }
             }
             RmeIconButton(onClick = onRotate, enabled = enabled, modifier = Modifier.testTag("document-rotate")) {
-                Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.page_rotate_action))
+                Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(PrivacyR.string.page_rotate_action))
             }
             RmeTextButton(onClick = onOcr, enabled = canRecognize, modifier = Modifier.testTag("document-ocr")) {
                 Text(stringResource(R.string.document_action_ocr))
             }
             if (onCrop != null) {
                 RmeIconButton(onClick = onCrop, enabled = enabled, modifier = Modifier.testTag("document-crop")) {
-                    Icon(Icons.Default.Crop, stringResource(R.string.document_quick_crop))
+                    Icon(Icons.Default.Crop, stringResource(PrivacyR.string.document_quick_crop))
                 }
             }
             RmeIconButton(onClick = onEnhance, enabled = enabled, modifier = Modifier.testTag("document-quick-enhance")) {
-                Icon(Icons.Default.AutoFixHigh, stringResource(R.string.filter_enhance))
+                Icon(Icons.Default.AutoFixHigh, stringResource(PrivacyR.string.filter_enhance))
             }
             if (onCompare != null) {
                 RmeIconButton(onClick = onCompare, enabled = enabled, modifier = Modifier.testTag("document-compare-enhancement")) {
@@ -1403,21 +1403,21 @@ private fun PageNavigator(
         val destination = targetPage.toIntOrNull()?.takeIf { it in 1..pageCount }
         AlertDialog(
             onDismissRequest = { showJump = false },
-            title = { Text(stringResource(R.string.document_go_to_page)) },
+            title = { Text(stringResource(PrivacyR.string.document_go_to_page)) },
             text = {
                 RmeTextField(
                     value = targetPage,
                     onValueChange = { value -> if (value.length <= 10 && value.all(Char::isDigit)) targetPage = value },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text(stringResource(R.string.document_page_range, pageCount)) },
+                    label = { Text(stringResource(PrivacyR.string.document_page_range, pageCount)) },
                     isError = destination == null,
                 )
             },
             confirmButton = {
                 RmeTextButton(enabled = destination != null, onClick = {
                     destination?.let { onSelectedPageChange(it - 1) }; showJump = false
-                }) { Text(stringResource(R.string.document_go)) }
+                }) { Text(stringResource(PrivacyR.string.document_go)) }
             },
             dismissButton = { RmeTextButton(onClick = { showJump = false }) { Text(stringResource(android.R.string.cancel)) } },
         )
@@ -1939,8 +1939,8 @@ private fun SaveToLibraryDialog(
     // Read the host height before opening the dialog. On older Android releases
     // a wrap-content dialog can report its own measured height as the limit.
     val hostHeight = LocalWindowInfo.current.containerSize.height
-    val heading = stringResource(if (isUpdate) R.string.library_save_changes_title else R.string.library_save_title)
-    val action = stringResource(if (isUpdate) R.string.library_save_changes_action else R.string.library_save_action)
+    val heading = stringResource(if (isUpdate) PrivacyR.string.library_save_changes_title else PrivacyR.string.library_save_title)
+    val action = stringResource(if (isUpdate) PrivacyR.string.library_save_changes_action else PrivacyR.string.library_save_action)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -1973,11 +1973,11 @@ private fun SaveToLibraryDialog(
                         value = title,
                         onValueChange = { title = it.take(120) },
                         singleLine = true,
-                        label = { Text(stringResource(R.string.library_document_title_label)) },
+                        label = { Text(stringResource(PrivacyR.string.library_document_title_label)) },
                     )
                     if (!compact) {
                         Text(
-                            text = stringResource(R.string.library_save_supporting),
+                            text = stringResource(PrivacyR.string.library_save_supporting),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1989,10 +1989,10 @@ private fun SaveToLibraryDialog(
                     ) {
                         if (compact || LocalDensity.current.fontScale >= 1.5f) {
                             RmeIconButton(onClick = onDismiss) {
-                                Icon(Icons.Default.Close, stringResource(R.string.library_cancel))
+                                Icon(Icons.Default.Close, stringResource(PrivacyR.string.library_cancel))
                             }
                         } else {
-                            RmeTextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) }
+                            RmeTextButton(onClick = onDismiss) { Text(stringResource(PrivacyR.string.library_cancel)) }
                         }
                         RmePrimaryButton(
                             enabled = title.isNotBlank(),
@@ -2053,7 +2053,7 @@ private fun LibraryPageToolsDialog(
                     value = title,
                     onValueChange = { title = it.take(120) },
                     singleLine = true,
-                    label = { Text(stringResource(R.string.library_document_title_label)) },
+                    label = { Text(stringResource(PrivacyR.string.library_document_title_label)) },
                 )
                 RmePrimaryButton(
                     modifier = Modifier.fillMaxWidth(),
@@ -2104,7 +2104,7 @@ private fun RenameDocumentDialog(
                     value = title,
                     onValueChange = { title = it.take(120) },
                     singleLine = true,
-                    label = { Text(stringResource(R.string.library_document_title_label)) },
+                    label = { Text(stringResource(PrivacyR.string.library_document_title_label)) },
                 )
                 suggestion?.let { smartName ->
                     Text(
@@ -2160,7 +2160,7 @@ private fun MoveLibraryDocumentDialog(
         },
         confirmButton = {},
         dismissButton = {
-            RmeTextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) }
+            RmeTextButton(onClick = onDismiss) { Text(stringResource(PrivacyR.string.library_cancel)) }
         },
     )
 }
@@ -2184,7 +2184,7 @@ private fun DeleteLibraryDocumentDialog(
             }
         },
         dismissButton = {
-            RmeTextButton(onClick = onDismiss) { Text(stringResource(R.string.library_cancel)) }
+            RmeTextButton(onClick = onDismiss) { Text(stringResource(PrivacyR.string.library_cancel)) }
         },
     )
 }

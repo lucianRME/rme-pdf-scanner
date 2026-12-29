@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -202,7 +203,7 @@ internal fun ZoomableDocumentPreview(
     addMovement(stringResource(R.string.preview_view_right), moved(dx = -viewport.width / 2f))
     addMovement(stringResource(R.string.preview_view_up), moved(dy = viewport.height / 2f))
     addMovement(stringResource(R.string.preview_view_down), moved(dy = -viewport.height / 2f))
-    val accessibleName = if (exposeDescription) description else stringResource(R.string.preview_zoom_control)
+    val accessibleName = if (exposeDescription) description else stringResource(PrivacyR.string.preview_zoom_control)
     val zoomState = stringResource(R.string.preview_zoom_percent, (transform.scale * 100).roundToInt())
     val previewModifier = modifier.semantics {
         contentDescription = accessibleName

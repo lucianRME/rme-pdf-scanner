@@ -1,4 +1,36 @@
 <resources>
     <string name="remove_selected_page">Elimină pagina %1$d</string>
     <string name="confirm_remove_page">Elimini pagina %1$d din %2$d?</string>
+    <string name="editor_save_short">Salvează</string>
+    <string name="library_save_action">Salvează în RME</string>
+    <string name="library_save_changes_action">Salvează modificările</string>
+    <string name="library_save_title">Salvează documentul pe dispozitiv</string>
+    <string name="library_save_changes_title">Actualizează documentul salvat</string>
+    <string name="library_document_title_label">Titlul documentului</string>
+    <string name="library_save_supporting">Păstrează în RME o copie pe care o poți edita. Fișierele originale rămân neschimbate.</string>
+    <string name="ocr_lighting_warning">Pagina este întunecată. Pentru text mai clar, adaugă lumină și fotografiază din nou.</string>
+    <string name="ocr_page_indicator">Pagina %1$d din %2$d</string>
+    <string name="ocr_previous_page_action">Pagina anterioară</string>
+    <string name="ocr_next_page_action">Pagina următoare</string>
+    <string name="ocr_document_preview_description">Previzualizare document, pagina %1$d din %2$d</string>
+    <string name="preview_zoom_control">Zoom pagină</string>
+    <string name="page_rotate_action">Rotește la dreapta</string>
+    <string name="page_remove_action">Elimină pagina</string>
+    <string name="page_remove_final_disabled">Documentul trebuie să aibă cel puțin o pagină.</string>
+    <string name="page_move_earlier_action">Mută mai devreme</string>
+    <string name="page_move_later_action">Mută mai târziu</string>
+    <string name="document_action_edit">Editează</string>
+    <string name="document_action_more">Mai multe</string>
+    <string name="document_export_pdf">Exportă PDF</string>
+    <string name="document_quick_crop">Decupează</string>
+    <string name="document_go_to_page">Mergi la pagina</string>
+    <string name="document_go">Mergi</string>
+    <string name="document_page_range">Pagina (1–%1$d)</string>
+    <string name="document_full_preview">Previzualizare pe tot ecranul</string>
+    <string name="document_undo">Anulează ultima acțiune</string>
+    <string name="document_redo">Refă</string>
+    <string name="pdf_share_action">Distribuie PDF-ul</string>
+    <string name="filter_enhance">Îmbunătățește</string>
+    <string name="ocr_back_action">Înapoi</string>
+    <string name="library_cancel">Anulează</string>
 </resources>

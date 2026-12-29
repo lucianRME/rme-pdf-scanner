@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.security
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeSecondaryButton
@@ -154,7 +155,7 @@ fun AppLockSettingsScreen(
                     RmeIconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.library_cancel),
+                            contentDescription = stringResource(PrivacyR.string.library_cancel),
                         )
                     }
                 },
@@ -291,7 +292,7 @@ fun AppLockSettingsScreen(
             },
             dismissButton = {
                 RmeTextButton(onClick = { confirmDisable = false }) {
-                    Text(stringResource(R.string.library_cancel))
+                    Text(stringResource(PrivacyR.string.library_cancel))
                 }
             },
         )

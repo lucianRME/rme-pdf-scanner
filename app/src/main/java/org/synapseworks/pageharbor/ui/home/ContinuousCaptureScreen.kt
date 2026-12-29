@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeFilterChip
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
@@ -108,7 +109,7 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
                                 Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.continuous_previous))
                             }
                             Text(
-                                stringResource(R.string.ocr_page_indicator, selected + 1, s.pages.size),
+                                stringResource(PrivacyR.string.ocr_page_indicator, selected + 1, s.pages.size),
                                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                                 textAlign = TextAlign.Center,
                             )

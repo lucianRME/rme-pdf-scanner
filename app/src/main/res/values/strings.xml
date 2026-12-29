@@ -15,7 +15,6 @@
     <string name="home_import_supporting_text">Bring existing JPEG, PNG, WebP, or PDF scans into the same on-device workflow.</string>
     <string name="home_view_scan_result">Resume document</string>
     <string name="scan_result_title">Scanned document</string>
-    <string name="editor_save_short">Save</string>
     <string name="editor_page_count">%1$d / %2$d</string>
     <string name="editor_add_files">Add files</string>
     <string name="editor_export_cancelled">PDF export cancelled.</string>
@@ -28,17 +27,12 @@
     <string name="scan_preview_unavailable">Document preview is unavailable.</string>
     <string name="filter_selector_heading">Filter</string>
     <string name="filter_original">Original</string>
-    <string name="filter_enhance">Enhance</string>
     <string name="filter_grayscale">Grayscale</string>
     <string name="filter_black_and_white_short">B&amp;W</string>
     <string name="filter_black_and_white">Black and white</string>
     <string name="filter_high_contrast">High Contrast</string>
     <string name="scan_again_action">Add pages</string>
     <string name="import_cancel_action">Cancel import</string>
-    <string name="page_rotate_action">Rotate clockwise</string>
-    <string name="page_move_earlier_action">Move earlier</string>
-    <string name="page_move_later_action">Move later</string>
-    <string name="page_remove_action">Remove page</string>
     <string name="scan_page_limit_reached">Document page capacity reached</string>
     <string name="home_scan_preparing">Preparing scanner…</string>
     <string name="home_scan_cancelled">Scan cancelled.</string>
@@ -59,9 +53,6 @@
     <string name="import_error_pdf_unreadable">The PDF is encrypted, damaged, or unsupported.</string>
     <string name="import_error_page_limit">This selection has too many pages to import safely in one document.</string>
     <string name="import_error_too_large">A selected file is too large to import safely.</string>
-    <string name="document_go_to_page">Go to page</string>
-    <string name="document_page_range">Page (1–%1$d)</string>
-    <string name="document_go">Go</string>
     <string name="import_error_memory">Not enough available memory for this document. Close other work or import a smaller selection; the current document is unchanged.</string>
     <string name="import_error_storage">Not enough free storage to import safely. Free space and try again; the current document is unchanged.</string>
     <string name="import_error_temporary_file">RME could not prepare temporary import files.</string>
@@ -84,7 +75,6 @@
     <string name="ocr_review_edited_text">Edited text</string>
     <string name="ocr_review_latest_recognized">Latest recognized text</string>
     <string name="ocr_review_correction_active">Your edited text is being used.</string>
-    <string name="ocr_lighting_warning">Page looks dark. Add light and retake it for clearer text.</string>
     <string name="ocr_spelling_review">Review spelling</string>
     <string name="ocr_spelling_title">%1$s spelling</string>
     <string name="ocr_spelling_choose_language">Change spelling language</string>
@@ -129,7 +119,6 @@
     <string name="ocr_copy_action">Copy text</string>
     <string name="ocr_copy_content_description">Copy recognized text to clipboard</string>
     <string name="ocr_copied_message">Text copied</string>
-    <string name="ocr_back_action">Back</string>
     <string name="ocr_back_content_description">Back to scan result</string>
     <string name="ocr_recognizing_progress">Recognizing text…</string>
     <string name="ocr_result_heading">Recognized text</string>
@@ -137,12 +126,8 @@
     <string name="ocr_single_page_summary">Text recognized on 1 page</string>
     <string name="ocr_preview_page_heading">Page %1$d</string>
     <string name="ocr_preview_empty_page">No text recognized on this page.</string>
-    <string name="ocr_page_indicator">Page %1$d of %2$d</string>
-    <string name="ocr_previous_page_action">Previous page</string>
-    <string name="ocr_next_page_action">Next page</string>
     <string name="ocr_document_section_heading">Document</string>
     <string name="ocr_text_section_heading">Text</string>
-    <string name="ocr_document_preview_description">Document preview, page %1$d of %2$d</string>
     <string name="ocr_preview_loading">Loading document preview…</string>
     <string name="ocr_preview_unavailable">Document preview is unavailable.</string>
     <string name="ocr_no_text">No text was recognized in this scan.</string>
@@ -397,7 +382,6 @@
     <string name="searchable_pdf_error_write_failed">Searchable PDF could not be saved. Try another destination.</string>
     <string name="searchable_pdf_default_filename" translatable="false">Searchable-Document.pdf</string>
     <string name="pdf_default_filename" translatable="false">Document.pdf</string>
-    <string name="pdf_share_action">Share PDF</string>
     <string name="pdf_share_progress">Preparing share…</string>
     <string name="pdf_share_chooser_title">Share PDF</string>
     <string name="pdf_share_no_pdf">PDF is not available to share.</string>
@@ -603,7 +587,6 @@
     <string name="library_no_results_title">No matching documents</string>
     <string name="library_no_results_message">Try another title or a word from recognized text.</string>
     <string name="library_name_label">Name</string>
-    <string name="library_cancel">Cancel</string>
     <string name="library_create_folder_title">Create folder</string>
     <string name="library_create_action">Create</string>
     <string name="library_merge_title">Name merged document</string>
@@ -646,15 +629,7 @@
     <string name="library_error_corrupted">The saved document record is incomplete.</string>
     <string name="library_error_save_required">Save document changes before updating its recognized-text index.</string>
     <string name="library_error_interrupted">The library operation was interrupted.</string>
-    <string name="library_save_action">Save to RME</string>
-    <string name="library_save_changes_action">Save changes</string>
-    <string name="library_save_title">Save editable local document</string>
-    <string name="library_save_changes_title">Update saved document</string>
-    <string name="library_document_title_label">Document title</string>
-    <string name="library_save_supporting">Keep an editable copy in RME. Original files stay unchanged.</string>
-    <string name="document_action_edit">Edit</string>
     <string name="document_action_ocr">OCR</string>
-    <string name="document_action_more">More</string>
     <string name="document_add_title">Add to document</string>
     <string name="document_edit_title">Edit page</string>
     <string name="document_edit_supporting">Changes appear on the document immediately.</string>
@@ -663,7 +638,6 @@
     <string name="document_edit_filters_title">Filters</string>
     <string name="document_edit_back">Back to edit tools</string>
     <string name="document_more_title">Document actions</string>
-    <string name="document_export_pdf">Export PDF</string>
     <string name="document_save_searchable_description">Create a PDF with locally recognized text.</string>
     <string name="document_export_pages_description">Save individual pages as JPEG images.</string>
     <string name="document_page_tools_description">Extract pages or move them to a new document.</string>
@@ -697,7 +671,6 @@
     <string name="library_extract_copy_action">Extract as a new document</string>
     <string name="library_split_move_action">Move to a new document</string>
     <string name="library_split_safety">A split cannot remove every page from the original document.</string>
-    <string name="page_remove_final_disabled">A document must keep at least one page.</string>
     <string name="app_lock_settings_title">App lock</string>
     <string name="app_lock_locked_title">RME is locked</string>
     <string name="app_lock_locked_supporting">Unlock with your device to access your local document library.</string>
@@ -972,8 +945,6 @@
     <string name="finger_removal_title">Automatic finger removal</string>
     <string name="navigation_documents_short">Docs</string>
     <string name="home_import_action">Import</string>
-    <string name="document_undo">Undo</string>
-    <string name="document_redo">Redo</string>
     <string name="document_edit_pages">Pages</string>
     <string name="document_edit_appearance">Page appearance</string>
     <string name="document_edit_markup">Mark up</string>
@@ -994,7 +965,6 @@
     <string name="import_crop_finding">Finding page edges…</string>
     <string name="import_crop_preparing">Preparing crop…</string>
     <string name="import_crop_failed">Couldn’t prepare this crop. The original is still available.</string>
-    <string name="preview_zoom_control">Page zoom</string>
     <string name="preview_zoom_in">Zoom in</string>
     <string name="preview_zoom_out">Zoom out</string>
     <string name="preview_fit_page">Fit page</string>
@@ -1036,7 +1006,6 @@
     </plurals>
     <string name="ocr_clear_confirm">Clear recognized text?</string>
     <string name="ocr_clear_explanation">You can run OCR again. The scanned pages stay in place.</string>
-    <string name="document_quick_crop">Crop</string>
     <string name="document_compare">Compare</string>
     <string name="document_compare_edited">Show edits</string>
     <string name="document_compare_before">Before enhancement</string>
@@ -1053,7 +1022,6 @@
     <string name="curve_horizontal_description">Horizontal stretch</string>
     <string name="document_no_filter">No filter</string>
     <string name="curve_edges_only">Page edges straightened. Curve correction is off.</string>
-    <string name="document_full_preview">Full-screen preview</string>
     <string name="document_close_full_preview">Close full-screen preview</string>
     <string name="document_unsaved_short">Unsaved changes</string>
     <string name="capture_page_grid">Page thumbnails</string>

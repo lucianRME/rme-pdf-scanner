@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeFilterChip
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
@@ -278,7 +279,7 @@ fun OcrResultScreen(
                     RmeIconButton(onClick = { if (showSource) showSource = false else if (findOpen) closeSearch() else onBack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.ocr_back_action),
+                            contentDescription = stringResource(PrivacyR.string.ocr_back_action),
                         )
                     }
                 },
@@ -464,11 +465,11 @@ private fun OcrPageNavigation(
             enabled = selectedPageIndex > 0,
             onClick = { onSelectedPageChange(selectedPageIndex - 1) },
         ) {
-            Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(R.string.ocr_previous_page_action))
+            Icon(Icons.AutoMirrored.Filled.NavigateBefore, stringResource(PrivacyR.string.ocr_previous_page_action))
         }
         Text(
             modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-            text = stringResource(R.string.ocr_page_indicator, selectedPageIndex + 1, pageCount),
+            text = stringResource(PrivacyR.string.ocr_page_indicator, selectedPageIndex + 1, pageCount),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -477,7 +478,7 @@ private fun OcrPageNavigation(
             enabled = selectedPageIndex < pageCount - 1,
             onClick = { onSelectedPageChange(selectedPageIndex + 1) },
         ) {
-            Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(R.string.ocr_next_page_action))
+            Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(PrivacyR.string.ocr_next_page_action))
         }
     }
 }
@@ -572,7 +573,7 @@ internal fun ScannedDocumentPreview(
     position: DocumentPreviewPosition,
     modifier: Modifier,
 ) {
-    val description = stringResource(R.string.ocr_document_preview_description, pageNumber, pageCount)
+    val description = stringResource(PrivacyR.string.ocr_document_preview_description, pageNumber, pageCount)
     val resolver = LocalContext.current.contentResolver
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val target = bitmapDisplaySize(viewport.width, viewport.height)

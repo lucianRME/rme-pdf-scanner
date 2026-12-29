@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -116,7 +117,7 @@ class ManualAdjustmentActivityTest {
         // Apply returns directly to the page navigator in the current editor.
         compose.onAllNodesWithTag("manual-brightness").assertCountEquals(0)
         compose.onNodeWithContentDescription("Next page").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription(app.getString(R.string.ocr_page_indicator,2,2)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(app.getString(PrivacyR.string.ocr_page_indicator,2,2)).assertIsDisplayed()
 
         open();value("manual-brightness",0f);value("manual-contrast",0f)
         android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent 4")).use {it.readBytes()}

@@ -620,7 +620,7 @@ fun LibraryHomeScreen(
                 if (dialog is NamingDialog.RenameDocument) {
                     R.string.smart_name_keep_current
                 } else {
-                    R.string.library_cancel
+                    PrivacyR.string.library_cancel
                 },
             ),
             onDismiss = { namingDialog = null },
@@ -2622,7 +2622,7 @@ private fun MergeBar(
                 RmeIconButton(enabled = enabled, onClick = { showMore = true }) {
                     Icon(
                         Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.document_action_more),
+                        contentDescription = stringResource(PrivacyR.string.document_action_more),
                     )
                 }
                 DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
@@ -3126,7 +3126,7 @@ private fun MoveDocumentDialog(
         confirmButton = {},
         dismissButton = {
             RmeTextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.library_cancel))
+                Text(stringResource(PrivacyR.string.library_cancel))
             }
         },
     )
@@ -3151,7 +3151,7 @@ private fun ConfirmDialog(
         },
         dismissButton = {
             RmeTextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.library_cancel))
+                Text(stringResource(PrivacyR.string.library_cancel))
             }
         },
     )

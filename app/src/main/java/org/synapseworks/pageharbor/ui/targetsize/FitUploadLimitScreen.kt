@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.targetsize
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeIconButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextField
@@ -475,7 +476,7 @@ private fun PreparedDetails(
                 onClick = onSave,
             ) {
                 Icon(Icons.Default.Save, contentDescription = null)
-                Text(stringResource(R.string.document_export_pdf))
+                Text(stringResource(PrivacyR.string.document_export_pdf))
             }
             RmeSecondaryButton(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
@@ -483,7 +484,7 @@ private fun PreparedDetails(
                 onClick = onShare,
             ) {
                 Icon(Icons.Default.Share, contentDescription = null)
-                Text(stringResource(R.string.pdf_share_action))
+                Text(stringResource(PrivacyR.string.pdf_share_action))
             }
         }
         RmeTextButton(

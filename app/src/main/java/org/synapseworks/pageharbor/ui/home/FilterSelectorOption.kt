@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import androidx.annotation.StringRes
 import org.synapseworks.pageharbor.R
 import org.synapseworks.pageharbor.image.DocumentFilter
@@ -12,7 +13,7 @@ internal data class FilterSelectorOption(
 
 internal val filterSelectorOptions = listOf(
     FilterSelectorOption(DocumentFilter.ORIGINAL, R.string.filter_original, R.string.filter_original),
-    FilterSelectorOption(DocumentFilter.AUTO_ENHANCE, R.string.filter_enhance, R.string.filter_enhance),
+    FilterSelectorOption(DocumentFilter.AUTO_ENHANCE, PrivacyR.string.filter_enhance, PrivacyR.string.filter_enhance),
     FilterSelectorOption(
         DocumentFilter.DOCUMENT_CLEANUP,
         R.string.filter_document_cleanup,
