@@ -46,6 +46,7 @@ internal suspend fun smallerScanPdf(
         input.use { stream -> PDDocument.load(stream, memory).use { pdf ->
             if (pdf.isEncrypted || pdf.numberOfPages != pageCount || pdf.documentCatalog.acroForm != null ||
                 pdf.signatureDictionaries.isNotEmpty()) return null
+            var replaced = false
             for ((index, page) in pdf.pages.withIndex()) {
                 job.ensureActive()
                 val resources = page.resources ?: return null
@@ -73,8 +74,14 @@ internal suspend fun smallerScanPdf(
                         annotations = source?.annotations ?: org.synapseworks.pageharbor.document.annotation.AnnotationLayer.EMPTY)
                 }
                 if (result != PageExportResult.Success) return null
+                // A smaller overall file can hide individual JPEGs that grew and lost detail.
+                // Keep the existing visual exactly as embedded when re-encoding cannot help.
+                val originalLength = image.cosObject.length
+                if (originalLength > 0 && scratch.length() >= originalLength) continue
                 resources.put(name, scratch.inputStream().use { JPEGFactory.createFromStream(pdf, it) })
+                replaced = true
             }
+            if (!replaced) return null
             pdf.save(output)
         } }
         if (output.length() !in 1 until bytes) return null

@@ -4,8 +4,11 @@ import android.graphics.*
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
@@ -84,7 +87,41 @@ class PdfQualityInstrumentedTest {
         Unit
     }
 
-    private fun createPage(file: File, index: Int, photo: Bitmap?) {
+    @Test fun mixedCompressionKeepsTheAlreadySmallerJpegIntact() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(ctx.cacheDir, "mixed-quality").apply { mkdirs() }
+        val sources = List(2) { File(folder, "$it.jpg") }
+        val pages = sources.mapIndexed { i, file ->
+            NormalPdfPage(i.toLong(), DocumentResource(Uri.fromFile(file).toString(),
+                DocumentResourceOwnership.USER_OR_EXTERNAL), DocumentFilter.ORIGINAL)
+        }
+        fun firstImage(pdf: File) = PDDocument.load(pdf).use { doc ->
+            val resources = doc.getPage(0).resources
+            val image = resources.getXObject(resources.xObjectNames.single()) as PDImageXObject
+            image.cosObject.createRawInputStream().use { it.readBytes() }
+        }
+        try {
+            createPage(sources[0], 0, null, quality = 42)
+            createPage(sources[1], 1, null)
+            val ordinary = (recomposeNormalPdf(ctx, pages) as NormalPdfRecompositionResult.Ready).file
+            try {
+                val compact = requireNotNull(smallerScanPdf(ctx, Uri.fromFile(ordinary), pages, 2, PdfQuality.BALANCED))
+                try {
+                    assertTrue(compact.length() < ordinary.length())
+                    assertEquals(2, PDDocument.load(compact).use { it.numberOfPages })
+                    val before = firstImage(ordinary)
+                    val after = firstImage(compact)
+                    InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
+                        putString("mixed_bytes", listOf(ordinary.length(), compact.length(), before.size, after.size).joinToString())
+                    })
+                    assertArrayEquals(before, after)
+                } finally { compact.delete() }
+            } finally { ordinary.delete() }
+        } finally { folder.deleteRecursively() }
+        Unit
+    }
+
+    private fun createPage(file: File, index: Int, photo: Bitmap?, quality: Int = 98) {
         val bitmap = Bitmap.createBitmap(1600, 2100, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
@@ -105,7 +142,7 @@ class PdfQualityInstrumentedTest {
                 bitmap.setPixels(row, 0, row.size, 80, y, row.size, 1)
             }
             photo?.let { canvas.drawBitmap(it, null, Rect(780, 1340, 1490, 1940), Paint(Paint.FILTER_BITMAP_FLAG)) }
-            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 98, it)) }
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it)) }
         } finally { bitmap.recycle() }
     }
 
