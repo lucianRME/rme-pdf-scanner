@@ -18,6 +18,19 @@ internal const val MAX_VIEW_PAGES = 1500
 internal const val VIEW_EDGE = 1440
 internal const val ROWS_PER_CALL = 8
 
+/** Owned by one render or synchronized document. Each IPC payload is exactly sized,
+ * including the last partial strip. The caller overwrites every pixel before use. */
+internal class PixelRows {
+    private var data = IntArray(0)
+
+    fun acquire(width: Int, rows: Int): IntArray {
+        require(width in 1..VIEW_EDGE && rows in 1..ROWS_PER_CALL)
+        val size = width * rows
+        if (data.size != size) data = IntArray(size)
+        return data
+    }
+}
+
 /** The UI grants this isolated UID only a read-only regular descriptor. Only bounded raw pixels cross back. */
 class PdfDisplayService : Service() {
     private val timer = Executors.newSingleThreadScheduledExecutor()
@@ -58,6 +71,7 @@ class PdfDisplayService : Service() {
     private inner class Document(private val pdf: PdfRenderer) : Binder() {
         private var closed = false
         private var image: Bitmap? = null
+        private val rows = PixelRows()
 
         @Synchronized override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (reply == null || Binder.getCallingUid() != applicationInfo.uid || closed) return false
@@ -85,7 +99,7 @@ class PdfDisplayService : Service() {
                         val y = data.readInt()
                         if (y !in 0 until bitmap.height) return false
                         val count = minOf(ROWS_PER_CALL, bitmap.height - y)
-                        val pixels = IntArray(count * bitmap.width)
+                        val pixels = rows.acquire(bitmap.width, count)
                         bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, count)
                         reply.writeIntArray(pixels)
                     }
