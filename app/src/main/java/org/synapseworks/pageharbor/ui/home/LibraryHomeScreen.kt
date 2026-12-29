@@ -135,7 +135,6 @@ import org.synapseworks.pageharbor.image.decodeDisplayBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -358,12 +357,14 @@ fun LibraryHomeScreen(
         }
     }
 
-    val configuration = LocalConfiguration.current
-    val constrainedScanLayout = configuration.screenHeightDp < 460 ||
-        configuration.screenWidthDp < 400 && LocalDensity.current.fontScale >= 1.3f
+    val window = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val windowWidth = with(density) { window.width.toDp() }
+    val constrainedScanLayout = with(density) {
+        window.height.toDp() < 460.dp || windowWidth < 400.dp && fontScale >= 1.3f
+    }
     val showImportAction = destination == LibraryDestination.Home || destination == LibraryDestination.Documents
     val showScanAction = destination != LibraryDestination.More
-    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val showScanLabel = showImportAction && windowWidth >= 308.dp
     val showButtonIcons = windowWidth >= 300.dp * LocalDensity.current.fontScale
     val scanAction: @Composable () -> Unit = {
@@ -702,9 +703,8 @@ private fun LibraryTopAppBar(
     organizationEnabled: Boolean,
     onCreateFolder: () -> Unit,
 ) {
-    val configuration = LocalConfiguration.current
     val compactTitle = destination == LibraryDestination.Home &&
-        configuration.screenWidthDp < 400 && LocalDensity.current.fontScale >= 1.3f
+        with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 400.dp } && LocalDensity.current.fontScale >= 1.3f
     val title = stringResource(destination.titleResource)
     TopAppBar(
         title = {
@@ -749,7 +749,7 @@ private fun LibraryNavigationBar(
 ) {
     val fontScale = LocalDensity.current.fontScale
     val compactLabels = fontScale >= 1.8f ||
-        (fontScale >= 1.35f && LocalConfiguration.current.screenWidthDp < 380)
+        (fontScale >= 1.35f && with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < 380.dp })
     val rmeColors = MaterialTheme.rmeColors
     NavigationBar(
         containerColor = rmeColors.navigationBackground,
@@ -935,7 +935,7 @@ private fun HomeDestination(
 
 @Composable
 private fun HomeEmptyState() {
-    val compact = LocalDensity.current.fontScale >= 1.3f || LocalConfiguration.current.screenHeightDp < 460
+    val compact = LocalDensity.current.fontScale >= 1.3f || with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 460.dp }
     Column(
         modifier = Modifier
             .fillMaxWidth()
