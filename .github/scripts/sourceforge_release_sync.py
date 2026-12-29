@@ -387,7 +387,8 @@ def sync_sourceforge(tag: str, prepared: list[Path]) -> list[str]:
     ]
 
 
-def verify_public_downloads(urls: list[str], prepared: list[Path]) -> None:
+def verify_public_downloads(urls: list[str], prepared: list[Path]) -> dict[str, str]:
+    verified: dict[str, str] = {}
     by_name = {path.name: path for path in prepared}
     with tempfile.TemporaryDirectory(prefix="rme-sourceforge-public-") as temporary:
         destination_dir = Path(temporary)
@@ -402,7 +403,9 @@ def verify_public_downloads(urls: list[str], prepared: list[Path]) -> None:
                     destination.write_bytes(
                         request_bytes(url, accept="application/octet-stream")
                     )
-                    if sha256(destination) == sha256(by_name[name]):
+                    digest = sha256(destination)
+                    if digest == sha256(by_name[name]):
+                        verified[url] = digest
                         last_error = None
                         break
                     last_error = SyncError(f"Public checksum mismatch for {name}")
@@ -413,6 +416,7 @@ def verify_public_downloads(urls: list[str], prepared: list[Path]) -> None:
             if last_error:
                 raise SyncError(f"Public download verification failed for {name}: {last_error}")
             print(f"Verified public download: {url}")
+    return verified
 
 
 def select_default_downloads(tag: str, prepared: list[Path]) -> tuple[Path, Path | None]:
@@ -577,7 +581,8 @@ def best_release(
 
 
 def inspect_default_metadata(
-    platform: str, tag: str, expected_file: Path, release: dict[str, Any]
+    platform: str, tag: str, expected_file: Path, release: dict[str, Any],
+    *, verified_digest: str | None = None,
 ) -> str | None:
     expected_name = f"/{tag}/{expected_file.name}"
     actual_name = release.get("filename")
@@ -604,6 +609,12 @@ def inspect_default_metadata(
 
     actual_checksum = release.get("sha256sum")
     if actual_checksum is None or actual_checksum == "":
+        # Some responses include only MD5/SHA-1. Require the exact public URL
+        # to have passed a byte-level SHA-256 check in this same run.
+        if (verified_digest is not None
+                and release.get("bytes") == expected_file.stat().st_size
+                and verified_digest == sha256(expected_file)):
+            return None
         return "filename selection correct; SHA-256 metadata missing"
     if not isinstance(actual_checksum, str) or not re.fullmatch(
         r"[0-9a-fA-F]{64}", actual_checksum
@@ -626,6 +637,7 @@ def verify_default_downloads(
     source_archive: Path,
     apk: Path | None,
     *,
+    verified_urls: dict[str, str] | None = None,
     max_wait_seconds: float = SOURCEFORGE_DEFAULT_VERIFY_MAX_WAIT_SECONDS,
     initial_delay_seconds: float = SOURCEFORGE_DEFAULT_VERIFY_INITIAL_DELAY_SECONDS,
     max_delay_seconds: float = SOURCEFORGE_DEFAULT_VERIFY_MAX_DELAY_SECONDS,
@@ -671,8 +683,14 @@ def verify_default_downloads(
                     BEST_RELEASE_USER_AGENTS[platform],
                     timeout_seconds=max(1, min(60, math.ceil(remaining))),
                 )
+                url = (
+                    "https://downloads.sourceforge.net/project/"
+                    f"{quote(project, safe='')}/{quote(tag, safe='')}/"
+                    f"{quote(expected_file.name, safe='')}"
+                )
                 failure = inspect_default_metadata(
-                    platform, tag, expected_file, release
+                    platform, tag, expected_file, release,
+                    verified_digest=(verified_urls or {}).get(url),
                 )
                 if failure:
                     failures[platform] = failure
@@ -755,10 +773,10 @@ def synchronize_prepared_release(
     project = os.environ.get("SOURCEFORGE_PROJECT", "rme-pdf-scanner").strip()
 
     urls = sync_sourceforge(tag, prepared)
-    verify_public_downloads(urls, prepared)
+    verified = verify_public_downloads(urls, prepared)
     print("SourceForge files uploaded and verified successfully.")
     update_sourceforge_defaults(project, tag, source_archive, api_key)
-    verify_default_downloads(project, tag, source_archive, apk)
+    verify_default_downloads(project, tag, source_archive, apk, verified_urls=verified)
     write_summary(tag, urls, source_archive, apk)
     print(f"Synchronized {release['html_url']} to SourceForge")
 

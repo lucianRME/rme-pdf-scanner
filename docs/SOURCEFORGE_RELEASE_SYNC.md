@@ -99,11 +99,11 @@ SourceForge documents an `others` identifier but does not document an Android id
 
 Release notes and `SHA256SUMS.txt` are never marked as defaults.
 
-After updating metadata, the workflow polls `best_release.json` to allow for SourceForge caching. It verifies the source archive name and SHA-256 for Windows, macOS, and Linux User-Agents, and the APK name and SHA-256 for an Android User-Agent. A successful verification returns immediately without sleeping.
+After updating metadata, the workflow polls `best_release.json` to allow for SourceForge caching. It verifies the source archive name and SHA-256 for Windows, macOS, and Linux User-Agents, and the APK name and SHA-256 for an Android User-Agent. If SourceForge omits SHA-256, the exact selected path and byte count must match a public download whose SHA-256 was verified against the prepared file in this run. MD5 and SHA-1 never substitute for SHA-256. A stale Android selection requires setting Android on the new APK in Files → View details.
 
 Metadata polling has a monotonic eight-minute deadline. Retry delays start at 5 seconds, double to 10, 20, and 40 seconds, and are then capped at 60 seconds. A request timeout is also limited by the time remaining before the deadline, so retries cannot continue indefinitely. The workflow retries only conditions that can reasonably result from propagation or a temporary service problem:
 
-- missing filename or SHA-256 metadata;
+- missing filename or missing SHA-256 without matching public verification;
 - a default that still points to an older version;
 - a well-formed but not-yet-current SHA-256 value;
 - HTTP 408, 429, or 5xx responses; and

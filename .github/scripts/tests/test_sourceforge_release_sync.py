@@ -417,6 +417,28 @@ class SourceForgeReleaseSyncTest(unittest.TestCase):
         self.assertIn("SHA-256 metadata missing", message)
         self.assertIn("1 attempt and 5s", message)
 
+    def test_absent_sha256_requires_matching_verified_download_and_size(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "rme-pdf-scanner-v1.7.0-source.tar.gz"
+            source.write_bytes(b"source")
+            url = f"https://downloads.sourceforge.net/project/demo/v1.7.0/{source.name}"
+            with patch.object(sync, "request_bytes", return_value=b"source"):
+                verified = sync.verify_public_downloads([url], [source])
+            release = {"filename": f"/v1.7.0/{source.name}", "bytes": 6}
+            with patch.object(sync, "best_release", return_value=release):
+                sync.verify_default_downloads("demo", "v1.7.0", source, None,
+                                              verified_urls=verified)
+            for metadata, digest in [
+                (release, None),
+                (release, "0" * 64),
+                ({**release, "bytes": 7}, verified[url]),
+                ({**release, "sha256sum": "0" * 64}, verified[url]),
+                ({**release, "filename": "/v1.6.0/old.tar.gz"}, verified[url]),
+            ]:
+                self.assertIsNotNone(sync.inspect_default_metadata(
+                    "Linux", "v1.7.0", source, metadata, verified_digest=digest
+                ))
+
     def test_metadata_retries_do_not_repeat_sourceforge_upload(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             source = Path(temporary) / "rme-pdf-scanner-v1.7.0-source.tar.gz"
