@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.2] - 2026-12-29
+
+- Keep saved pages intact if an interruption occurs just after the library records a save. Protect files still in use during cleanup.
+- Prevent a late preview update from releasing the current page image when switching pages quickly.
+- Fit the built-in camera preview above or beside the controls so it more closely matches the captured photo. Keep the preview aligned through a 180° turn.
+
+[English and Romanian release notes](docs/releases/v1.9.2.md)
+
 ## [1.9.1] - 2026-12-21
 
 - Start an independent scan from Home or Documents. Use Add pages in the editor to extend the named document with the camera, Google scanner or files.

@@ -1,0 +1,19 @@
+# Camera framing and document integrity in 1.9.2
+
+This release builds on the [lifecycle corrections](DOCUMENT-LIFECYCLE-INTEGRITY.md). It keeps the same storage schema, offline processing, permissions and distribution boundaries. Version 1.9.2 uses code 26.
+
+## What changed
+
+Document, Batch and Book used an edge-to-edge CameraX preview. On a tall phone a centered fill discards the sides of the live view. The shutter dock also covers part of it. The JPEG can therefore show surroundings the photographer never saw. A 3:4 portrait stream filling a 1080 × 2340 screen exposes only 61.54% of its width before considering overlays.
+
+The native viewfinder now fits the field inside the available space above or beside the controls. Blank bands are intentional. The measured PreviewView supplies a FIT viewport to the Preview and ImageCapture group. CameraX negotiates the common sensor area. The app keeps the existing resolution limits, JPEG quality and default rear camera. No extra software crop, lens change or zoom multiplier is applied. Different stream aspect ratios may reduce the common sensor area. Keep all required content inside the visible field.
+
+The crop guide is a positioning aid. Review corners is a separate, reversible decision. The light-paper detector can abstain on low contrast, small areas and clipped edges. Use Adjust corners or Keep original in that case. Batch keeps the frame and Book requires an explicit split review. Google Auto Scan supplies its own scan and crop through Play services. Its preview and crop policy are outside the native camera code.
+
+## Replay with synthetic material
+
+1. On an isolated installation, display the [synthetic test sheet](fixtures/framing-192.svg) full-screen, or use a dark neutral background, white sheet, one cyan square near each paper corner, ruled text, and numbered orange squares outside the sheet on all four sides. Keep the rear camera fixed, with all four cyan squares and at least one external marker visible. Never include a real document or unrelated screen. Record the preview immediately before capture, then compare the unedited JPEG before accepting or rejecting the suggested crop.
+2. Count the visible exterior markers on each side. Require no new surrounding marker or missing page corner. Compare mean upper and lower cyan pair separation divided by active frame width. Repeat vertically using the left and right pairs. Exclude letterbox bars. Record motion and ambiguous trials separately. Repeat with narrow and wide boundaries, landscape, a half-turn without resizing, and a multi-page session. After a normal configuration change resume the camera explicitly if prompted.
+3. Review a high-contrast page, verify all four corners, adjust a corner, retake, and check Keep original. Save a second scan, reopen and compare the original, edit, OCR and exported PDF. Test Google Auto Scan separately on supported equipment. Inspect its own review before returning to RME. Record human acceptance separately.
+4. In the isolated phase2Test build run LiveCameraGeometryTest, ContinuousCaptureActivityTest, the appropriate granted and denied cases in ContinuousCameraPermissionTest, and ContinuousCaptureInstrumentedTest. The deterministic eight-page test checks 4:3 and 16:9 buffers, native and rotated EXIF, two boundaries and simulated changes to the input field. Limits are 1% for marker locations and 2% for detected corners. Check source bytes after PDF rendering. Exercise ImportCropGeometryTest for manual edits, cancellation and conservative fallback.
+5. For a live half-turn, begin streaming in landscape, rotate to reverse landscape without leaving the scanner and capture the same asymmetric target. Compare actual displayed pixels with the page, including orientation. A successful transform assertion alone is insufficient. Verify portrait return, cancel, App Lock, camera permission loss, and saved pages after an in-place test update.
