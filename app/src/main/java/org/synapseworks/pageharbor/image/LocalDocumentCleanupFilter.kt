@@ -1,5 +1,10 @@
 package org.synapseworks.pageharbor.image
 
+import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -10,6 +15,7 @@ import kotlin.math.roundToInt
  *
  * A maximum 16 x 16 histogram grid uses at most 256 KiB. Processing then needs four width-sized
  * ARGB scanlines, three byte-wide luminance rows and a small gain grid, in addition to caller storage.
+ * Large bitmap exports can additionally stage four overlapping 40-row bands (under 3 MiB).
  * Preview and full-resolution export use the same algorithm; preview sampling can change the
  * estimates slightly. Alpha is preserved and fully transparent pixels are left unchanged.
  */
@@ -22,6 +28,21 @@ internal object LocalDocumentCleanupFilter {
     private const val ContrastBlackPoint = 12f
     private const val SharpeningAmount = 0.45f
     private const val MaximumSharpeningDelta = 12
+
+    private const val BandRows = 40
+    private const val MaxWorkers = 4
+    private val parallelSlot = Semaphore(1)
+
+    internal fun workerCount(
+        width: Int,
+        height: Int,
+        processors: Int = Runtime.getRuntime().availableProcessors(),
+        heapMiB: Long = Runtime.getRuntime().maxMemory() shr 20,
+    ): Int = if (processors >= 6 && heapMiB >= 256 && width <= 4096 && width.toLong() * height >= 1_000_000) {
+        MaxWorkers
+    } else {
+        1
+    }
 
     fun apply(source: ArgbImage): ArgbImage {
         val output = IntArray(source.pixels.size)
@@ -47,20 +68,23 @@ internal object LocalDocumentCleanupFilter {
         readRow: (Int, IntArray) -> Unit,
         writeRow: (Int, IntArray) -> Unit,
         ensureActive: () -> Unit = {},
+        workers: Int = 1,
     ) {
         require(ArgbImage.isSupportedDimensions(width, height))
+        require(workers in 1..MaxWorkers)
         val columns = (width / MinimumCellEdge).coerceIn(1, MaximumGridAxis)
         val rows = (height / MinimumCellEdge).coerceIn(1, MaximumGridAxis)
         val histograms = IntArray(columns * rows * 256)
         val counts = IntArray(columns * rows)
-        var previous = IntArray(width)
+        val previous = IntArray(width)
+        val cellX = IntArray(width) { (it.toLong() * columns / width).toInt() }
         repeat(height) { y ->
             ensureActive()
             readRow(y, previous)
             val gridY = (y.toLong() * rows / height).toInt()
             previous.forEachIndexed { x, pixel ->
                 if (pixel ushr 24 != 0) {
-                    val gridX = (x.toLong() * columns / width).toInt()
+                    val gridX = cellX[x]
                     val cell = gridY * columns + gridX
                     histograms[cell * 256 + luminance(pixel)]++
                     counts[cell]++
@@ -105,14 +129,93 @@ internal object LocalDocumentCleanupFilter {
             val vertical = across(columns, cell / columns, rows) ?: continue
             gains[cell] = (horizontal + vertical) / 2f
         }
-        var current = IntArray(width)
-        var next = IntArray(width)
+        val coords = FloatArray(width) { x ->
+            ((x + 0.5f) * columns / width - 0.5f).coerceIn(0f, columns - 1f)
+        }
+        // Only bitmap callers opt in. General row providers keep the two sequential reads.
+        if (workers == 1 || !parallelSlot.tryAcquire()) {
+            render(width, height, columns, rows, gains, coords, 0, height, Scratch(width, previous),
+                readRow, writeRow, ensureActive)
+            return
+        }
+        try {
+            processBands(width, height, workers, readRow, writeRow, ensureActive) { first, end, band ->
+                render(width, height, columns, rows, gains, coords, first, end, band.scratch,
+                    { y, row -> band.lines[y - first + 1].copyInto(row) },
+                    { y, row -> row.copyInto(band.lines[y - first + 1]) }, {})
+            }
+        } finally {
+            parallelSlot.release()
+        }
+    }
+
+    private class Scratch(width: Int, val a: IntArray = IntArray(width)) {
+        val b = IntArray(width)
+        val c = IntArray(width)
         val output = IntArray(width)
-        // Each normalized pixel contributes to up to five sharpening kernels. Keep
-        // its exact rounded luminance for the lifetime of the corresponding row.
-        var previousLuma = ByteArray(width)
-        var currentLuma = ByteArray(width)
-        var nextLuma = ByteArray(width)
+        val lumaA = ByteArray(width)
+        val lumaB = ByteArray(width)
+        val lumaC = ByteArray(width)
+    }
+
+    private class Band(width: Int) {
+        val scratch = Scratch(width)
+        val lines = Array(BandRows + 2) { IntArray(width) }
+    }
+
+    // One source row on either side keeps the sharpening neighbourhood intact.
+    // The calling thread owns all bitmap I/O, cancellation checks and ordered writes.
+    private fun processBands(
+        width: Int, height: Int, workers: Int,
+        readRow: (Int, IntArray) -> Unit, writeRow: (Int, IntArray) -> Unit,
+        ensureActive: () -> Unit, process: (Int, Int, Band) -> Unit,
+    ) {
+        val bands = Array(workers) { Band(width) }
+        val pool = Executors.newFixedThreadPool(workers)
+        try {
+            for (base in 0 until height step workers * BandRows) {
+                val count = min(workers, (height - base + BandRows - 1) / BandRows)
+                val tasks = List(count) { index ->
+                    val first = base + index * BandRows
+                    val end = min(first + BandRows, height)
+                    val band = bands[index]
+                    for (y in max(0, first - 1) until min(end + 1, height)) {
+                        ensureActive()
+                        readRow(y, band.lines[y - first + 1])
+                    }
+                    Callable { process(first, end, band) }
+                }
+                pool.invokeAll(tasks).forEach { it.get() }
+                for (index in 0 until count) {
+                    val first = base + index * BandRows
+                    for (y in first until min(first + BandRows, height)) {
+                        ensureActive()
+                        writeRow(y, bands[index].lines[y - first + 1])
+                    }
+                }
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("Cleanup interrupted").apply { initCause(e) }
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun render(
+        width: Int, height: Int, columns: Int, rows: Int, gains: FloatArray, coords: FloatArray,
+        first: Int, end: Int, scratch: Scratch,
+        readRow: (Int, IntArray) -> Unit, writeRow: (Int, IntArray) -> Unit, ensureActive: () -> Unit,
+    ) {
+        var previous = scratch.a
+        var current = scratch.b
+        var next = scratch.c
+        val output = scratch.output
+        var previousLuma = scratch.lumaA
+        var currentLuma = scratch.lumaB
+        var nextLuma = scratch.lumaC
         fun readNormalizedRow(y: Int, row: IntArray, luma: ByteArray) {
             ensureActive()
             readRow(y, row)
@@ -122,7 +225,7 @@ internal object LocalDocumentCleanupFilter {
             val fy = gridY - top
             row.forEachIndexed { x, pixel ->
                 if (pixel ushr 24 == 0) return@forEachIndexed
-                val gridX = ((x + 0.5f) * columns / width - 0.5f).coerceIn(0f, columns - 1f)
+                val gridX = coords[x]
                 val left = gridX.toInt()
                 val right = min(left + 1, columns - 1)
                 val fx = gridX - left
@@ -136,16 +239,20 @@ internal object LocalDocumentCleanupFilter {
                 luma[x] = luminance(row[x]).toByte()
             }
         }
-        readNormalizedRow(0, current, currentLuma)
-        current.copyInto(previous)
-        currentLuma.copyInto(previousLuma)
-        if (height > 1) {
-            readNormalizedRow(1, next, nextLuma)
+        readNormalizedRow(first, current, currentLuma)
+        if (first == 0) {
+            current.copyInto(previous)
+            currentLuma.copyInto(previousLuma)
+        } else {
+            readNormalizedRow(first - 1, previous, previousLuma)
+        }
+        if (first + 1 < height) {
+            readNormalizedRow(first + 1, next, nextLuma)
         } else {
             current.copyInto(next)
             currentLuma.copyInto(nextLuma)
         }
-        repeat(height) { y ->
+        for (y in first until end) {
             ensureActive()
             current.forEachIndexed { x, pixel ->
                 if (pixel ushr 24 == 0) {
@@ -171,7 +278,7 @@ internal object LocalDocumentCleanupFilter {
                 }
             }
             writeRow(y, output)
-            if (y + 1 < height) {
+            if (y + 1 < end) {
                 val reusable = previous
                 previous = current
                 current = next

@@ -47,9 +47,11 @@ object DocumentImageFilterEngine {
         filter == DocumentFilter.AUTO_ENHANCE || filter == DocumentFilter.BLACK_AND_WHITE
 
     internal fun processSpatialRows(filter: DocumentFilter, width: Int, height: Int,
-        readRow: (Int, IntArray) -> Unit, writeRow: (Int, IntArray) -> Unit, ensureActive: () -> Unit = {}) {
+        readRow: (Int, IntArray) -> Unit, writeRow: (Int, IntArray) -> Unit, ensureActive: () -> Unit = {},
+        bitmapSource: Boolean = false) {
         if (filter == DocumentFilter.DOCUMENT_CLEANUP) {
-            LocalDocumentCleanupFilter.process(width, height, readRow, writeRow, ensureActive)
+            val workers = if (bitmapSource) LocalDocumentCleanupFilter.workerCount(width, height) else 1
+            LocalDocumentCleanupFilter.process(width, height, readRow, writeRow, ensureActive, workers)
         } else if (filter.moireAmount != null) {
             MoireFilter.process(width,height,requireNotNull(filter.moireAmount),readRow,writeRow,ensureActive)
         } else if (filter.creaseStainAmount != null) {

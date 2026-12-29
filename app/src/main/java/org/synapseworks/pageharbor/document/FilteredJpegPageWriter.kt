@@ -416,10 +416,17 @@ private fun filterBitmap(
                     source.getPixels(pixels, 0, source.width, 0, y, source.width, 1)
                 },
                 writeRow = { y, pixels ->
-                    DocumentImageFilterEngine.applyRowFilterInPlace(pixels, manualPlan, adjustments) { ensureEncodingActive(isCancellationRequested) }
+                    if (adjustments.isNeutral) {
+                        ensureEncodingActive(isCancellationRequested)
+                    } else {
+                        DocumentImageFilterEngine.applyRowFilterInPlace(pixels, manualPlan, adjustments) {
+                            ensureEncodingActive(isCancellationRequested)
+                        }
+                    }
                     output.setPixels(pixels, 0, source.width, 0, y, source.width, 1)
                 },
                 ensureActive = { ensureEncodingActive(isCancellationRequested) },
+                bitmapSource = true,
             )
             completed = true
             output

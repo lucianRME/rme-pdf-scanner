@@ -210,6 +210,111 @@ class LocalDocumentCleanupFilterTest {
         }
     }
 
+    @Test
+    fun parallelBandsMatchSerialPixelsAndPublishInOrderOnTheCallingThread() {
+        val caller = Thread.currentThread()
+        for ((width, height) in listOf(1 to 83, 79 to 1, 41 to 40, 55 to 41, 96 to 160, 517 to 483)) {
+            val source = IntArray(width * height) { i ->
+                val alpha = when {
+                    i % 23 == 0 -> 0
+                    i % 31 == 0 -> 128
+                    else -> 255
+                }
+                (alpha shl 24) or (i * 238741 and 0xffffff)
+            }
+            val expected = LocalDocumentCleanupFilter.apply(ArgbImage(width, height, source)).pixels
+            for (workers in 2..4) {
+                val actual = IntArray(source.size)
+                var writes = 0
+                LocalDocumentCleanupFilter.process(width, height,
+                    readRow = { y, row ->
+                        check(Thread.currentThread() === caller)
+                        source.copyInto(row, 0, y * width, (y + 1) * width)
+                    },
+                    writeRow = { y, row ->
+                        check(Thread.currentThread() === caller)
+                        assertEquals(writes++, y)
+                        row.copyInto(actual, y * width)
+                    },
+                    ensureActive = { check(Thread.currentThread() === caller) },
+                    workers = workers,
+                )
+                assertEquals(height, writes)
+                assertArrayEquals(expected, actual)
+            }
+        }
+    }
+
+    @Test
+    fun cancellationBetweenBandsStopsPublication() {
+        for (failAfter in listOf(39, 40, 159, 160, 161, 999)) {
+            var writes = 0
+            try {
+                LocalDocumentCleanupFilter.process(293, 323,
+                    readRow = { _, row -> row.fill(gray(240)) },
+                    writeRow = { y, row ->
+                        assertEquals(writes++, y)
+                        assertTrue(row.all { it == row[0] })
+                    },
+                    ensureActive = { if (writes == failAfter) throw CancellationException() },
+                    workers = 4,
+                )
+                assertEquals(999, failAfter)
+                assertEquals(323, writes)
+            } catch (_: CancellationException) {
+                assertEquals(failAfter, writes)
+            }
+        }
+    }
+
+    @Test
+    fun concurrentRequestStreamsWhileTheFirstOwnsTheBandsAndFailureReleasesThem() {
+        val held = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        fun render(block: Boolean): Int {
+            var reads = 0
+            var writes = 0
+            LocalDocumentCleanupFilter.process(91, 165,
+                readRow = { _, row -> row.fill(gray(240)); reads++ },
+                writeRow = { y, row ->
+                    assertEquals(writes++, y)
+                    assertTrue(row.all { it == row.first() })
+                    if (block) {
+                        held.countDown()
+                        check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                        throw IOException()
+                    }
+                },
+                workers = 4,
+            )
+            assertEquals(165, writes)
+            return reads
+        }
+
+        try {
+            val first = executor.submit { assertThrows(IOException::class.java) { render(true) } }
+            assertTrue(held.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            // The serial fallback reads exactly twice. Bands additionally read boundary rows.
+            assertEquals(330, render(false))
+            release.countDown()
+            first.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(render(false) > 330)
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun smallerDevicesAndSmallOrVeryWideSourcesKeepStreaming() {
+        assertEquals(1, LocalDocumentCleanupFilter.workerCount(1800, 2500, 4, 512))
+        assertEquals(1, LocalDocumentCleanupFilter.workerCount(1800, 2500, 8, 128))
+        assertEquals(1, LocalDocumentCleanupFilter.workerCount(320, 240, 8, 256))
+        assertEquals(1, LocalDocumentCleanupFilter.workerCount(5000, 600, 8, 256))
+        assertEquals(4, LocalDocumentCleanupFilter.workerCount(1800, 2500, 8, 256))
+    }
+
     private fun gray(channel: Int): Int = -0x1000000 or (channel shl 16) or (channel shl 8) or channel
     private fun channel(pixel: Int): Int = pixel and 255
 }
