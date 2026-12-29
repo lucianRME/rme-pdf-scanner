@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Improve protection against losing a newly saved library document after an abrupt shutdown.
 - Swipe between scanned pages at normal zoom and confirm the page number before removing it from the toolbar.
 - Improve native crop suggestions for dense print, shaded sheets, narrow receipts and cards. Reuse a single decode for initial corner review.
+- Speed up Document Cleanup on eligible multicore devices and reduce unnecessary work in Auto Enhance.
 - Reduce bright halos around solid print in Document Cleanup. Existing cleanup edits can render differently when opened or exported again. Originals remain intact.
 - Preserve light ink and colour detail in Auto Enhance. Existing edits can render differently. The original stays intact.
 - Recognize more Irish and Romanian receipt labels and leave conflicting detected totals for review. Avoid an extra JPEG conversion during receipt and business card recognition.
