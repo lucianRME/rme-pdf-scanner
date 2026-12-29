@@ -86,12 +86,7 @@ object DocumentImageFilterEngine {
             DocumentFilter.AUTO_ENHANCE -> {
                 val blackPoint = percentile(histogram, totalPixelCount, AutoBlackPointPercentile)
                 val whitePoint = percentile(histogram, totalPixelCount, AutoWhitePointPercentile)
-                DocumentRowFilterPlan(
-                    filter = filter,
-                    blackPoint = blackPoint,
-                    whitePoint = whitePoint,
-                    useHighContrastFallback = whitePoint <= blackPoint,
-                )
+                DocumentRowFilterPlan(filter, toneOffsets = autoToneOffsets(blackPoint, whitePoint))
             }
 
             DocumentFilter.BLACK_AND_WHITE -> DocumentRowFilterPlan(
@@ -125,15 +120,14 @@ object DocumentImageFilterEngine {
                     contrast(blue),
                 )
 
-                DocumentFilter.AUTO_ENHANCE -> if (plan.useHighContrastFallback) {
-                    argb(alpha, contrast(red), contrast(green), contrast(blue))
-                } else {
-                    argb(
-                        alpha,
-                        stretch(red, plan.blackPoint, plan.whitePoint),
-                        stretch(green, plan.blackPoint, plan.whitePoint),
-                        stretch(blue, plan.blackPoint, plan.whitePoint),
+                DocumentFilter.AUTO_ENHANCE -> {
+                    // A shared shift preserves ink colour. Avoid driving any channel into saturation.
+                    val shift = checkNotNull(plan.toneOffsets)[luminance(red, green, blue)]
+                    val delta = shift.coerceIn(
+                        minOf(0, 1 - minOf(red, green, blue)),
+                        maxOf(0, 254 - maxOf(red, green, blue)),
                     )
+                    argb(alpha, red + delta, green + delta, blue + delta)
                 }
 
                 DocumentFilter.BLACK_AND_WHITE -> {
@@ -200,8 +194,22 @@ object DocumentImageFilterEngine {
         return bestThreshold
     }
 
-    private fun stretch(value: Int, low: Int, high: Int): Int =
-        (((value - low) * 255f) / (high - low)).roundToInt().coerceIn(0, 255)
+    // Keep detail outside the percentile anchors. Reserve up to 24 levels at each end
+    // while leaving at least 207 levels for low-contrast text. Build once per image.
+    private fun autoToneOffsets(low: Int, high: Int): IntArray {
+        val tail = 24
+        if (high <= low || low >= 255 - tail || high <= tail) return IntArray(256)
+        val floor = minOf(low, tail)
+        val ceiling = maxOf(high, 255 - tail)
+        return IntArray(256) { value ->
+            val mapped = when {
+                value < low -> value * floor.toFloat() / low
+                value > high -> 255f - (255 - value) * (255 - ceiling).toFloat() / (255 - high)
+                else -> floor + (value - low) * (ceiling - floor).toFloat() / (high - low)
+            }
+            mapped.roundToInt() - value
+        }
+    }
 
     private fun contrast(value: Int): Int =
         ((value - 128) * HighContrastFactor + 128).roundToInt().coerceIn(0, 255)
@@ -221,12 +229,10 @@ object DocumentImageFilterEngine {
         alpha shl 24 or (red shl 16) or (green shl 8) or blue
 }
 
-internal data class DocumentRowFilterPlan(
+internal class DocumentRowFilterPlan(
     val filter: DocumentFilter,
-    val blackPoint: Int = 0,
-    val whitePoint: Int = 255,
+    val toneOffsets: IntArray? = null,
     val threshold: Int = 127,
-    val useHighContrastFallback: Boolean = false,
 )
 
 data class ArgbImage(
