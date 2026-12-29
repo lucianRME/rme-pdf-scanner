@@ -1611,7 +1611,7 @@ class HomeScreenTest {
             "Save to RME keeps a private library copy. Deleted documents stay in the Recycle bin until you permanently delete them or clear app data.",
             "Document, Batch, Book, QR, business card, receipt and table capture use the camera when you allow it. Google auto scan manages its own camera access. You can also import a file.",
             "RME PDF Scanner does not operate cloud storage.",
-            "You choose where to save or share copies. The destination may have its own cloud storage.",
+            "Optional scan recovery keeps an unfinished draft in private storage. Automatic filing, if enabled, also saves new camera scans as PDFs in Downloads outside the app lock. Other apps with access can read them. Your chosen destination may use cloud storage. Computer delivery requires separate approval in RME Sync.",
             "RME PDF Scanner does not operate advertising, tracking, or analytics.",
             "Google ML Kit may send encrypted diagnostics and usage metrics. Your images and recognized text stay on the device during recognition.",
         )
