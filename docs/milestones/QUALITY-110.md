@@ -61,3 +61,17 @@ Use synthetic inputs only. Keep the 1.9.2 baseline, checkpoint c92c1f26 and curr
 For timed delivery, verify the local phase2Test and m04R8Smoke APK identities on a disposable emulator. Use syntheticCamera=yes and syntheticReceiver=yes only with the synthetic scene. Run ScanTimingTest.sendToTestReceiver, confirm different UIDs, then verify a fresh PDF with a complete trailer in the receiving test cache after each trial. Check the real Android chooser separately. The optimized smoke runner accepts opticalOnly=true for four offline receipt, table and card workflows.
 
 Use optics=yes for the full input sweep. Count NFC characters including diacritics. Preserve unsuccessful trials. The 80-scene follow-up uses seed 8291 and the independent repeat uses 19737 with the same generator. Keep commercial comparisons local and limited to available free controls. Actual output is required for a quality ranking. Emulator timing alone cannot establish one.
+
+### Physical processing checkpoint
+
+Run only on isolated development builds with synthetic data. Retain the prior qualification for unchanged paths. Never point a live camera at an uncontrolled scene.
+
+| Check | Setup and action | Observable result |
+|---|---|---|
+| Auto Enhance | Run AutoEnhanceDetailTest and OpticalChartTest with optics=yes. Compare the same input through the full JPEG writer. | Retain light steps and RGB differences, preserve alpha and source bytes. Count green 255 on the highlight strip, patch error, noise, bar and faint-line contrast, and exact OCR lines. Check pale ink by eye with the original available. |
+| Document Cleanup | Run LocalDocumentCleanupFilterTest including thin rows and mixed alpha, then compare the chart and two corrected photographs to b0a2b50e. | Identical output pixels on the generated cases and identical JPEGs for the same encoder. Preserve the existing enclosed-print and sharpening limits. |
+| Receipts | Run ReceiptFieldAuditTest, then independentPrintedTotals with optics=yes. Review two different labelled payable amounts, a VAT-only summary and a four-digit card suffix. | Score each normalized field independently. Do not select either conflicting total or treat card references as payments. The user can correct the draft. |
+| OCR | Run OpticalRecognitionTest.isolateRomanianRecognition with optics=yes. Compare two fonts, four Romanian phrases and an English control. | Record literal NFC edit counts for raw recognizer bitmaps and normal PNG and JPEG ingestion. The secondary comparison without combining marks is diagnostic only. Never change recognized text to match a dictionary. |
+| S25 replay | Stage only the two hash-checked synthetic chart JPEGs from Q12 as chart-26.jpg and chart-27.jpg under cache/shared-pdfs in isolated phase2Test. Run PhotographedPageTest with physicalCharts=yes, optionally inspect=yes for local diagnostic derivatives. | Keep four interior marks and exclude the orange references. Check full-size correction, OCR, an independently readable one-page PDF and cleanup. Delete only test derivatives when finished. Report separately from live capture. |
+
+The filter remains opt-in. It reuses the bounded histogram and row writer. The 4th and 96th percentiles now anchor a curve with room for tones above and below them. The same limited offset is applied to RGB. Saved settings are unchanged and can render differently. Receipt suggestions still require review. No new permissions, services, dependencies, storage format or network behavior.
