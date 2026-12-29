@@ -42,6 +42,8 @@ class MlKitOcrEngineTest {
             }
             return row.last()
         }
+        // Preserve the full measurement even if an earlier line misses the target.
+        val misses = mutableListOf<Int>()
         results.forEachIndexed { i, page ->
             assertNull(page.error)
             val expected = fixtures[i]
@@ -49,12 +51,15 @@ class MlKitOcrEngineTest {
             val words = expected.split(" ")
             val charsWrong = distance(expected.toList(), actual.toList())
             val wordsWrong = distance(words, actual.split(" "))
+            val baseErrors = distance(foldDiacritics(expected).toList(), foldDiacritics(actual).toList())
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendStatus(0,
                 android.os.Bundle().apply {
+                    putInt("ocr_base_errors_$i", baseErrors)
                     putString("ocr_fixture_$i", "$charsWrong/${expected.length} $wordsWrong/${words.size}")
                 })
-            assertTrue("Unexpectedly high character error on fixture $i", charsWrong * 4 <= expected.length)
+            if (charsWrong * 4 > expected.length) misses += i
         }
+        assertTrue("Unexpectedly high character error on fixtures $misses", misses.isEmpty())
     }
 
     @Test
