@@ -392,6 +392,11 @@ android {
         sourceSets.getByName("androidTest").kotlin.directories.add("src/foundingPlayProbeTest/java")
     }
     sourceSets.getByName("m00Benchmark") {
+        // The shared Android test APK also compiles Office, table and workflow checks.
+        for (fixtures in listOf("testSharedDocx", "testSharedPptx", "testSharedXlsx",
+            "docxTest", "pptxTest", "xlsxTest", "tableTest", "workflowTest")) {
+            kotlin.directories.add("src/$fixtures/java")
+        }
         kotlin.directories.add("src/phase2Test/java")
         manifest.srcFile("src/phase2Test/AndroidManifest.xml")
     }
