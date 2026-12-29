@@ -14,10 +14,13 @@ import androidx.camera.view.PreviewView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.descendants
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.*
 import org.synapseworks.pageharbor.MainActivity
 import org.synapseworks.pageharbor.document.PdfSaveState
@@ -120,20 +123,28 @@ class ScanTimingTest {
         } finally { destination.delete() }
     }
 
+    @Test fun saveAndPrepareShare() = saveAndShare(false)
+
+    /** Only for the matched two-UID test installs. The host checks a fresh PDF after each run. */
+    @Test fun sendToTestReceiver() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("syntheticReceiver") == "yes")
+        saveAndShare(true)
+    }
+
     @Suppress("DEPRECATION")
-    @Test fun saveAndPrepareShare() {
+    private fun saveAndShare(deliver: Boolean) {
         val start = captureToEditor()
         ui.onNodeWithText("Save to RME").performClick()
         ui.onNode(hasText("Save to RME") and hasAnyAncestor(isDialog())).performClick()
         ui.waitUntil(30000) { ui.onAllNodesWithText("Save changes").fetchSemanticsNodes().isNotEmpty() }
         report("library", start)
-        val target = java.util.concurrent.atomic.AtomicReference<Uri>()
+        val target = AtomicReference<Intent>()
         val monitor = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
                 val send = if (intent.action == Intent.ACTION_CHOOSER)
                     intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) else intent
                 if (send?.action != Intent.ACTION_SEND) return null
-                target.set(send.getParcelableExtra(Intent.EXTRA_STREAM))
+                target.set(Intent(send))
                 return Instrumentation.ActivityResult(0, null)
             }
         }
@@ -142,10 +153,30 @@ class ScanTimingTest {
             ui.runOnIdle { ui.activity.sharePdfForTest() }
             ui.waitUntil(30000) { target.get() != null }
             report("share_ready", start)
-            inst.targetContext.contentResolver.openInputStream(requireNotNull(target.get()))!!.use {
-                check(it.readBytes().let { bytes -> bytes.take(5) == "%PDF-".toByteArray().toList() &&
-                    bytes.takeLast(1024).toByteArray().decodeToString().contains("%%EOF") })
-            }
         } finally { inst.removeMonitor(monitor) }
+        val send = requireNotNull(target.get())
+        val uri = requireNotNull(send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        check(uri.scheme == "content" && send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        if (deliver) {
+            val returned = AtomicLong()
+            val activity = ui.activity
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) returned.set(-1)
+                if (event == Lifecycle.Event.ON_RESUME) returned.compareAndSet(-1, now())
+            }
+            try {
+                ui.runOnIdle {
+                    activity.lifecycle.addObserver(observer)
+                    activity.startActivity(send.setClassName("org.synapseworks.pageharbor.m04r8smoke",
+                        "org.synapseworks.pageharbor.protectedpdf.M05ShareTargetActivity"))
+                }
+                ui.waitUntil(20000) { returned.get() > 0 }
+                inst.sendStatus(0, Bundle().apply { putLong("scan_ms_receiver_return", returned.get() - start) })
+            } finally { ui.runOnIdle { activity.lifecycle.removeObserver(observer) } }
+        }
+        inst.targetContext.contentResolver.openInputStream(uri)!!.use {
+            check(it.readBytes().let { bytes -> bytes.take(5) == "%PDF-".toByteArray().toList() &&
+                bytes.takeLast(1024).toByteArray().decodeToString().contains("%%EOF") })
+        }
     }
 }
