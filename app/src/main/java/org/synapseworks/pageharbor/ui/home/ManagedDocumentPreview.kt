@@ -59,7 +59,9 @@ internal class PreviewBitmapOwnerSlot {
     }
 
     @Synchronized
-    fun commit(owner: OwnedPreviewBitmap?) {
+    fun commit(owner: OwnedPreviewBitmap?, current: OwnedPreviewBitmap?) {
+        // An older Compose side effect can run after a newer Ready state has been published.
+        if (owner !== current) return
         if (disposed) {
             owner?.release()
             return
@@ -192,7 +194,7 @@ internal fun rememberManagedDocumentPreview(
 
     val displayedOwner = (state.value as? ManagedDocumentPreviewState.Ready)?.owner
     SideEffect {
-        ownerSlot.commit(displayedOwner)
+        ownerSlot.commit(displayedOwner, (state.value as? ManagedDocumentPreviewState.Ready)?.owner)
     }
     return state
 }

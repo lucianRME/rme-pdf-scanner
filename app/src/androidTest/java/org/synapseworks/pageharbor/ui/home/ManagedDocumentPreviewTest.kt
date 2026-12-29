@@ -136,6 +136,43 @@ class ManagedDocumentPreviewTest {
     }
 
     @Test
+    fun staleLoadingCommitLeavesTheNewlyPublishedPreviewAlive() {
+        val slot = PreviewBitmapOwnerSlot()
+        val recycler = RecordingBitmapRecycler()
+        val page = bitmap()
+        val ready = OwnedPreviewBitmap(page, recycler::recycle)
+        assertTrue(slot.publish(ready))
+        slot.commit(null, ready)
+        assertFalse(page.isRecycled)
+        slot.commit(ready, ready)
+        assertEquals(0, recycler.count(page))
+        slot.dispose()
+        assertEquals(1, recycler.count(page))
+    }
+
+    @Test
+    fun repeatedOpenAndCloseRetiresEachPreviewOnce() {
+        val pages = List(12) { bitmap() }
+        val recycler = RecordingBitmapRecycler()
+        val open = mutableStateOf<Int?>(null)
+        composeRule.setContent {
+            open.value?.let { index ->
+                PreviewHarness(index, { pages[index] }, recycler = recycler::recycle)
+            }
+        }
+        pages.forEachIndexed { index, page ->
+            composeRule.runOnIdle { open.value = index }
+            awaitReady()
+            composeRule.runOnIdle {
+                assertFalse(page.isRecycled)
+                open.value = null
+            }
+            composeRule.waitUntil { recycler.count(page) == 1 }
+        }
+        pages.forEach { assertEquals(1, recycler.count(it)) }
+    }
+
+    @Test
     fun identityTransformAndTransformFailureHaveDeterministicOwnership() {
         val identity = bitmap()
         val failed = bitmap()
