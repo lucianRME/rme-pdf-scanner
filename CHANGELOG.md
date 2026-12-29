@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Swipe between scanned pages at normal zoom and confirm the page number before removing it from the toolbar.
+- Improve native crop suggestions on densely printed pages and keep manual review.
+- Preserve smaller JPEG streams when reducing PDF size.
+- Keep Android’s first fullscreen confirmation stable and reuse PDF rendering buffers.
+- Use the current window size for compact controls and improve Romanian editor labels.
+
+[Draft English and Romanian release notes](docs/releases/v1.10.0.md)
+
 ## [1.9.2] - 2026-12-29
 
 - Keep saved pages intact if an interruption occurs just after the library records a save. Protect files still in use during cleanup.

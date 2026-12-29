@@ -1,0 +1,37 @@
+# RME PDF Scanner 1.10.0 quality plan
+
+Local candidate, version code 27 provisional. Baseline 1.9.2 plus the documentation and SourceForge checksum changes through fd509d8a. The release preserves the existing scanner modes, storage model, permissions and distribution boundaries.
+
+## Acceptance and regression map
+
+Run with synthetic inputs on isolated installations. Keep device captures, mappings and raw benchmark records private. A passing test covers its stated setup only.
+
+| Priority and report | Repeatable user check | Required result and technical coverage |
+|---|---|---|
+| P0 save interruption | Interrupt a save before publication, immediately after commit and while checking references. Reopen, inspect pages, OCR and annotations. | The original or complete new revision opens. Uncertain ownership preserves files. LibraryRepositoryInstrumentedTest, EditorDraftRecoveryAndroidTest, DraftFullVolumeTest |
+| P0 preview replacement | Change selection quickly while a page loads, rotate, leave and reopen. | Only the current page is drawn. No live bitmap is recycled. ManagedDocumentPreviewTest, ZoomablePreviewRetirementTest |
+| P1 external PDF | Open a granted local document on a fresh English emulator. Enter fullscreen before the first Android explanation has been acknowledged. Wait, acknowledge and exit. Repeat with a pipe and a long PDF. | The system prompt stays usable. Library actions return on exit. Focus loss still protects content. See tools/quality/viewer_focus.py and PixelRowsTest. |
+| P1 installation report | Update a populated old installation in place with a matching test signer. Compare UID, install time, row relationships, hashes and settings. | No unexplained loss or migration error. Test keys do not establish Play delivery. Record the installer error separately from launch and data checks. |
+| P1 unexpected append | Save A. Scan B from Home, Documents and a shortcut. Then use Add pages on A. Cancel once and retry. | Only an explicitly targeted operation extends A. B remains independent. QuickScanTest, QuickScanActivityTest, CaptureIntentAccessibilityTest |
+| P2 framing | Hold a marked page still. Compare uncropped photo and visible image bounds across quarter and half turns before evaluating crop. | Retain every marker. Check both axes separately. DocumentCameraLayoutTest, LiveCameraGeometryTest, ContinuousCaptureInstrumentedTest |
+| P2 native crop | Place dense print within a complete paper outline. Try a clipped edge, faint sheet and blank image too. | Offer the well-supported outline for review. Keep manual adjustment and original. Leave Google results alone. ImportCropGeometryTest and CropBenchmark.kt |
+| P2 PDF size | Export two images of unequal JPEG compressibility with the same profile. Reopen, check order, scan codes and compare the smaller stream. | Do not enlarge a smaller source JPEG in a reduced copy. Preserve the editable assets and the default profile. PdfQualityInstrumentedTest |
+| P2 navigation and deletion | Swipe a two-page preview horizontally at 1×. Scroll vertically, pinch, then cancel removal. Confirm removal and undo. | Selection changes once per deliberate swipe. Page order is unchanged. The numbered action cannot remove the final page. DocumentHistoryActivityTest |
+| P2 window and language | On narrow phones and tablets open a saved page at 200% font scale in Romanian. Invoke both scan actions. Repeat in English. | Readable controls and distinct destinations. Check screen reader labels and compact actions. CaptureIntentAccessibilityTest, tools/quality/test_editor_strings.py |
+| P2 recognition | Scan known English and Romanian lines. Compare NFC text and word tokens before correction. | Report exact errors, including accents. Preserve the raw OCR and searchable text. MlKitOcrEngineTest |
+| P3 launcher continuity | Compare action strings to the previously published shortcut definitions. | Existing shortcuts continue to resolve. QuickScanTest |
+
+## Reproducing measurements
+
+1. Use the same model, OS image, density, font, navigation and data state for each pair. Keep the emulator idle between samples. Record renderer and concurrent builds. Run only one emulator at a time.
+2. Run the existing M00 instrumentation with sizes 1,10,25,50,100 on both trees. Apply only the benchmark fixture wiring to the older tree. Retain all stage times, backup round trips, keyword totals, output sizes and sampled Java, native and process memory.
+3. Build the isolated phase2Test variant. Run `python3 tools/quality/launch.py SERIAL --runs 5` on a disposable emulator per version. Distinguish return from a cold start using Android's launch state. Report missing times. Minimize build contention.
+4. Compile the same Kotlin crop runner with each version of ImportCropGeometry.kt and the project's Kotlin runtime. Record every row including abstentions. Compare corner error, retained area, remaining background and intersection over union. Geometry fixtures simulate page content, lighting and boundaries. Use photographed pages for optical evaluation.
+5. For comparisons with installed scanners, use the same test target and normal free controls. Stop before account, remote transfer or payment. Record observed actions, elapsed time, decisions and resulting crop separately. Leave unobserved metrics unscored.
+6. Run distribution and SourceForge script tests, app JVM tests including optional local fixtures, both release lints, optimized smoke, and verify unsigned package identity, native alignment, pack integrity and private mappings. Repeat affected checks on localized resources.
+
+## Remaining work
+
+Prioritize physical camera and reader checks, matched performance runs, accessible operation by touch, large documents under memory pressure and independent upgrade and Play delivery validation. Retest scanner-provider behavior separately from native image processing. Keep unresolved device reports open until reproducible. Validate Play edge-to-edge diagnostics on the delivered build. Do not suppress dependency warnings to change the result.
+
+The encrypted vault, new authentication flows, scanner modes, formats, OCR engines, cloud services and monetization are outside this release. Historical work remains separate.
