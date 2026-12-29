@@ -1,6 +1,6 @@
 # RME: Private PDF Scanner Privacy Policy
 
-Updated 21 December 2026 for version 1.9.1
+Updated 29 December 2026 for version 1.9.2
 
 RME: Private PDF Scanner is an Android document scanner published by SynapseWorks. This policy describes the
 `org.synapseworks.pageharbor` application, version `1.0.0` and later versions that retain the
@@ -76,7 +76,7 @@ When you choose RME to open a PDF, the reader uses the access granted by the sen
 
 ### Donations
 
-Version 1.9.1 has no in-app donation controls or payment links in either distribution. All document tools remain free.
+Version 1.9.2 has no in-app donation controls or payment links in either distribution. All document tools remain free.
 
 ## Google ML Kit and Google Play services
 
