@@ -57,6 +57,35 @@ class ImportCropGeometryTest {
         assertEquals("Stop", cancelled?.message)
     }
 
+    @Test
+    fun completePageWithPrintedInkDoesNotNeedAQuarterFrameOfBlankPaper() {
+        // The outside area is 26%. Printed rules remove interior pixels, not page area.
+        val expected = PageCrop(listOf(CropPoint(.25f,.24f), CropPoint(.75f,.24f),
+            CropPoint(.75f,.76f), CropPoint(.25f,.76f)))
+        val pixels = scene(expected)
+        for (y in 90..226 step 10) for (x in 69..171) {
+            for (dy in 0..2) pixels[(y + dy) * width + x] = 0xff161616.toInt()
+        }
+        val found = requireNotNull(ImportCropDetector.detect(width, height, pixels))
+        expected.corners.zip(found.corners).forEach { (e, actual) ->
+            assertEquals(e.x, actual.x, .006f)
+            assertEquals(e.y, actual.y, .006f)
+        }
+    }
+
+    @Test
+    fun smallBrightIslandAndHollowFrameAreNotPages() {
+        for (halfWidth in listOf(46, 80)) {
+            val pixels = IntArray(width * height) { i ->
+                val x = abs(i % width - width / 2)
+                val y = abs(i / width - height / 2)
+                val bright = x <= halfWidth && y <= 83 && (halfWidth == 46 || x > 66 || y > 69)
+                if (bright) -1 else 0xff303030.toInt()
+            }
+            assertNull(ImportCropDetector.detect(width, height, pixels))
+        }
+    }
+
     private fun scene(page: PageCrop, weakContrast: Boolean = false): IntArray =
         IntArray(width * height) { index ->
             val px = (index % width).toFloat() / (width - 1)

@@ -98,6 +98,16 @@ internal object ImportCropDetector {
             corner(rightEdge, bottomEdge), corner(leftEdge, bottomEdge),
         )
         if (corners.any { it.x !in .004f.. .996f || it.y !in .004f.. .996f }) return null
+        if (component.size < width * height / 4) {
+            // Recover only text-heavy pages meeting the original 25% area floor.
+            // A small isolated patch or a hollow frame is insufficient.
+            val twiceArea = corners.indices.sumOf { i ->
+                val a = corners[i]
+                val b = corners[(i + 1) % corners.size]
+                (a.x * b.y - a.y * b.x).toDouble()
+            }
+            if (twiceArea < 0.5 || component.size < twiceArea * width * height * 0.375) return null
+        }
         return runCatching { PageCrop(corners) }.getOrNull()
     }
 
@@ -117,7 +127,9 @@ internal object ImportCropDetector {
         val bright = BooleanArray(light.size) { (light[it].toInt() and 255) >= threshold }
         val queue = IntArray(light.size)
         var largest: IntArray? = null
-        val minimumArea = width * height / 4
+        // Dark print is absent from the flood fill. Require at least 75% bright
+        // coverage of the minimum page, then check its actual outline after fitting.
+        val minimumArea = width * height * 3 / 16
         for (start in bright.indices) {
             if (start % 8192 == 0) checkActive()
             if (!bright[start]) continue
