@@ -93,7 +93,9 @@ internal class ContinuousCaptureViewModel(app:Application):AndroidViewModel(app)
         // Existing preview/OCR contracts consume physically upright accepted sources. Normalize only
         // a nonidentity EXIF capture, reusing the committed bounded writer before source adoption.
         val orientation=readOrientation{file.inputStream()}
-        if(!exifOrientationIsIdentity(orientation)) {
+        val dimensions = if (exifOrientationIsIdentity(orientation)) {
+            bounds
+        } else {
             val normalized=File(file.parentFile,file.name+".normalized")
             try {
                 check(writeFilteredJpegToDestination({file.inputStream()},normalized.outputStream(),DocumentFilter.ORIGINAL,
@@ -101,8 +103,8 @@ internal class ContinuousCaptureViewModel(app:Application):AndroidViewModel(app)
                     limits=limits)==PageExportResult.Success)
                 check(file.delete()&&normalized.renameTo(file))
             }finally{normalized.delete()}
+            readImageBounds { file.inputStream() } ?: error("Image unavailable")
         }
-        val dimensions=readImageBounds{file.inputStream()}?:error("Image unavailable")
         val metadata=DocumentImageMetadata(file.length(),dimensions.first,dimensions.second)
         return CapturedPage(store.ready(file),metadata)
     }

@@ -60,7 +60,7 @@ internal class ImportCropViewModel(app: Application) : AndroidViewModel(app) {
                 return@runWork
             }
             val crop = source.proposal ?: PageCrop.FULL
-            val preview = if (source.proposal == null) null else processor.preview(workspace, page, source, crop)
+            val preview = source.initialPreview
             if (owner === review) {
                 state = ImportCropState(page, source, crop, preview,
                     enhance = preview != null && page.filter == DocumentFilter.ORIGINAL, busy = false)

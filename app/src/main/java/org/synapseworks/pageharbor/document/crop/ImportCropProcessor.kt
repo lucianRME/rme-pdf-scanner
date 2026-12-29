@@ -13,6 +13,8 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.synapseworks.pageharbor.image.BitmapDisplaySize
+import org.synapseworks.pageharbor.image.displayBitmapSampleSize
 import org.synapseworks.pageharbor.document.booklayout.BookDerivedPage
 import org.synapseworks.pageharbor.document.booklayout.BookPreviewImage
 import org.synapseworks.pageharbor.document.booklayout.BookSplitProcessor
@@ -27,7 +29,12 @@ internal fun DocumentPage.supportsImportCrop(): Boolean =
         contentType in setOf("image/jpeg", "image/png", "image/webp") &&
         annotations.isEmpty && paperSize == null
 
-internal data class CropSource(val snapshot: File, val original: BookPreviewImage, val proposal: PageCrop?)
+internal data class CropSource(
+    val snapshot: File,
+    val original: BookPreviewImage,
+    val proposal: PageCrop?,
+    val initialPreview: BookPreviewImage?,
+)
 
 internal class ImportCropProcessor(private val app: Context) {
     private val store = BookSplitProcessor(app, rootName = "page-crops", maximumOutputBytes = 24L * 1024 * 1024)
@@ -37,16 +44,27 @@ internal class ImportCropProcessor(private val app: Context) {
 
     suspend fun analyze(workspace: File, page: DocumentPage): CropSource = withContext(Dispatchers.IO) {
         val (snapshot, _) = store.snapshot(workspace, page, allowSampledSource = true)
-        val thumbnail = store.decode(snapshot, page, 0, analysis = true)
+        // Share one oriented decode between detection and the initial corrected preview.
+        // Keep only files in the review state. Applying a crop always reads the source snapshot.
+        val image = store.decode(snapshot, page, 0, analysis = true, allowSampledSource = true)
         try {
-            val pixels = IntArray(thumbnail.width * thumbnail.height)
-            thumbnail.getPixels(pixels, 0, thumbnail.width, 0, 0, thumbnail.width, thumbnail.height)
-            val job = coroutineContext
-            val proposal = ImportCropDetector.detect(thumbnail.width, thumbnail.height, pixels) { job.ensureActive() }
-            val original = store.writeBitmap(workspace, "original.jpg", thumbnail)
-            CropSource(snapshot, original, proposal)
+            val sample = requireNotNull(displayBitmapSampleSize(image.width, image.height,
+                BitmapDisplaySize(768, 768), 2_400_000L))
+            val thumbnail = if (sample == 1) image else Bitmap.createScaledBitmap(
+                image, (image.width + sample - 1) / sample, (image.height + sample - 1) / sample, true)
+            val (proposal, original) = try {
+                val pixels = IntArray(thumbnail.width * thumbnail.height)
+                thumbnail.getPixels(pixels, 0, thumbnail.width, 0, 0, thumbnail.width, thumbnail.height)
+                val job = coroutineContext
+                val crop = ImportCropDetector.detect(thumbnail.width, thumbnail.height, pixels) { job.ensureActive() }
+                crop to store.writeBitmap(workspace, "original.jpg", thumbnail)
+            } finally {
+                if (thumbnail !== image) thumbnail.recycle()
+            }
+            val initial = proposal?.let { writeCrop(workspace, image, it, analysis = true) }
+            CropSource(snapshot, original, proposal, initial)
         } finally {
-            thumbnail.recycle()
+            image.recycle()
         }
     }
 
@@ -77,16 +95,20 @@ internal class ImportCropProcessor(private val app: Context) {
     ): BookPreviewImage {
         val image = store.decode(source.snapshot, page, 0, analysis, allowSampledSource = true)
         try {
-            coroutineContext.ensureActive()
-            val corrected = rectifyCrop(image, crop)
-            try {
-                val prefix = if (analysis) "preview" else "page"
-                return store.writeBitmap(workspace, "$prefix-${UUID.randomUUID()}.jpg", corrected)
-            } finally {
-                corrected.recycle()
-            }
+            return writeCrop(workspace, image, crop, analysis)
         } finally {
             image.recycle()
+        }
+    }
+
+    private suspend fun writeCrop(workspace: File, image: Bitmap, crop: PageCrop, analysis: Boolean): BookPreviewImage {
+        coroutineContext.ensureActive()
+        val corrected = rectifyCrop(image, crop)
+        try {
+            val prefix = if (analysis) "preview" else "page"
+            return store.writeBitmap(workspace, "$prefix-${UUID.randomUUID()}.jpg", corrected)
+        } finally {
+            corrected.recycle()
         }
     }
 }
