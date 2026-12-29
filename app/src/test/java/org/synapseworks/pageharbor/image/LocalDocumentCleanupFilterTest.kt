@@ -12,6 +12,30 @@ import org.junit.Test
 
 class LocalDocumentCleanupFilterTest {
     @Test
+    fun solidPrintDoesNotBleachSurroundingPaperOrEraseFaintRules() {
+        val width = 512
+        val source = ArgbImage(width, 256, IntArray(width * 256) { i ->
+            val x = i % width
+            val y = i / width
+            when {
+                x in 120..231 && y in 56..151 -> gray(32)
+                x in 280..391 && y in 56..151 -> 0xff387948.toInt()
+                y == 52 -> gray(216)
+                else -> gray(234)
+            }
+        })
+        val result = LocalDocumentCleanupFilter.apply(source)
+        fun level(x: Int, y: Int) = channel(result.pixels[y * width + x])
+        val paper = level(32, 32)
+        for (x in listOf(160, 320)) {
+            for (y in 53..55) assertTrue(abs(level(x, y) - paper) <= 1)
+            assertTrue(paper - level(x, 52) >= 16)
+        }
+        assertTrue(abs(level(140, 96) - level(180, 96)) <= 1)
+        assertTrue(abs(level(300, 96) - level(340, 96)) <= 1)
+    }
+
+    @Test
     fun cleanupReducesPaperShadowVariationWithoutRemovingDarkText() {
         val width = 192
         val height = 96

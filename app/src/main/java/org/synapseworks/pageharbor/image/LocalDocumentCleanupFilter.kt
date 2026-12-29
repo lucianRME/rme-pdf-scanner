@@ -67,7 +67,7 @@ internal object LocalDocumentCleanupFilter {
                 }
             }
         }
-        val gains = FloatArray(counts.size) { cell ->
+        val estimates = FloatArray(counts.size) { cell ->
             ensureActive()
             if (counts[cell] == 0) {
                 1f
@@ -84,6 +84,26 @@ internal object LocalDocumentCleanupFilter {
                 }
                 (PaperWhite / max(1, paper)).coerceIn(1f, MaximumGain)
             }
+        }
+        // A solid printed block can occupy a whole cell. Its brightness says nothing
+        // about the paper. Use surrounding paper only when enclosed on both axes,
+        // keeping the original estimate for broad shadows and the edges of the sheet.
+        val gains = estimates.copyOf()
+        for (cell in estimates.indices) {
+            if (estimates[cell] != MaximumGain) continue
+            fun across(step: Int, position: Int, size: Int): Float? {
+                fun paper(offset: Int): Boolean {
+                    val index = cell + offset * step
+                    return counts[index] > 0 && estimates[index] < MaximumGain
+                }
+                val before = (1..position).firstOrNull { paper(-it) } ?: return null
+                val after = (1 until size - position).firstOrNull { paper(it) } ?: return null
+                return interpolate(estimates[cell - before * step], estimates[cell + after * step],
+                    before.toFloat() / (before + after))
+            }
+            val horizontal = across(1, cell % columns, columns) ?: continue
+            val vertical = across(columns, cell / columns, rows) ?: continue
+            gains[cell] = (horizontal + vertical) / 2f
         }
         var current = IntArray(width)
         var next = IntArray(width)
@@ -121,13 +141,17 @@ internal object LocalDocumentCleanupFilter {
                 } else {
                     val center = luminance(pixel)
                     val alpha = pixel ushr 24
-                    val surrounding = neighbor(previous[x], alpha, center) +
-                        neighbor(next[x], alpha, center) +
-                        neighbor(current[max(0, x - 1)], alpha, center) +
-                        neighbor(current[min(width - 1, x + 1)], alpha, center)
-                    val localMean = (4 * center + surrounding) / 8f
+                    val up = neighbor(previous[x], alpha, center)
+                    val down = neighbor(next[x], alpha, center)
+                    val left = neighbor(current[max(0, x - 1)], alpha, center)
+                    val right = neighbor(current[min(width - 1, x + 1)], alpha, center)
+                    val localMean = (4 * center + up + down + left + right) / 8f
+                    // Do not create a bright rim or a dark trough at a step edge.
+                    val low = min(center, min(min(up, down), min(left, right)))
+                    val high = max(center, max(max(up, down), max(left, right)))
                     val delta = ((center - localMean) * SharpeningAmount).roundToInt()
-                        .coerceIn(-MaximumSharpeningDelta, MaximumSharpeningDelta)
+                        .coerceIn(max(-MaximumSharpeningDelta, low - center),
+                            min(MaximumSharpeningDelta, high - center))
                     output[x] = pixel and -0x1000000 or
                         (((pixel ushr 16 and 255) + delta).coerceIn(0, 255) shl 16) or
                         (((pixel ushr 8 and 255) + delta).coerceIn(0, 255) shl 8) or
