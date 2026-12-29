@@ -14,6 +14,8 @@ import org.junit.*
 import org.junit.Assert.*
 import org.synapseworks.pageharbor.PageHarborSessionViewModel
 import org.synapseworks.pageharbor.document.*
+import org.synapseworks.pageharbor.document.crop.ImportCropDetector
+import org.synapseworks.pageharbor.document.crop.rectifyCrop
 import org.synapseworks.pageharbor.document.session.*
 import org.synapseworks.pageharbor.image.DocumentFilter
 
@@ -54,6 +56,129 @@ class ContinuousCaptureInstrumentedTest {
         val jpeg=java.io.ByteArrayOutputStream();assertEquals(PageExportResult.Success,writeFilteredJpegToDestination({files.first().inputStream()},jpeg,DocumentFilter.SHADOW_GLARE_STRONG_V1))
         main{owner.clearScan()};assertTrue(files.none{it.exists()})
     }
+    @Test fun framingSurvivesExifCropReviewAndMultiPagePdf() = runBlocking {
+        // Four paper marks and four external references. The field is already zoomed
+        // when delivered to the acquisition callback. RME must preserve that field.
+        data class Scene(val width: Int, val height: Int, val portrait: Boolean, val zoom: Float, val inset: Float) {
+            val x get() = .5f - (.5f - inset) * zoom
+            val y get() = .5f - .35f * zoom
+            val outputWidth get() = if (portrait) height else width
+            val outputHeight get() = if (portrait) width else height
+        }
+        val scenes = listOf(800 to 600, 960 to 540).flatMap { (w, h) ->
+            listOf(false, true).flatMap { portrait ->
+                listOf(Scene(w, h, portrait, 1f, .22f), Scene(w, h, portrait, 1.1f, .12f))
+            }
+        }
+        fun checkMarks(image: Bitmap, scene: Scene, cropped: Boolean = false) {
+            val w = image.width
+            val h = image.height
+            val pixels = IntArray(w * h)
+            image.getPixels(pixels, 0, w, 0, 0, w, h)
+            val hits = Array(8) { IntArray(3) }
+            for ((i, color) in pixels.withIndex()) {
+                val kind = when {
+                    Color.blue(color) > 160 && Color.red(color) < 90 -> 0
+                    Color.red(color) > 160 && Color.blue(color) < 90 -> 4
+                    else -> continue
+                }
+                val x = i % w
+                val y = i / w
+                val sums = hits[kind + (if (x < w / 2) 0 else 1) + (if (y < h / 2) 0 else 2)]
+                sums[0] += x
+                sums[1] += y
+                sums[2]++
+            }
+            hits.forEachIndexed { index, (sx, sy, n) ->
+                if (cropped && index >= 4) {
+                    assertEquals(0, n)
+                    return@forEachIndexed
+                }
+                assertTrue("Missing marker $index", n > 20)
+                fun position(edge: Float) = when {
+                    cropped -> .06f / (1 - 2 * edge)
+                    index < 4 -> edge + .06f
+                    else -> .5f - .42f * scene.zoom
+                }
+                val dx = position(if (scene.portrait) scene.y else scene.x)
+                val dy = position(if (scene.portrait) scene.x else scene.y)
+                assertEquals(if (index % 2 == 0) dx else 1 - dx, sx.toFloat() / n / w, .01f)
+                assertEquals(if (index % 4 < 2) dy else 1 - dy, sy.toFloat() / n / h, .01f)
+            }
+        }
+        for (scene in scenes) {
+            val b = Bitmap.createBitmap(scene.width, scene.height, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(b)
+                canvas.scale(b.width.toFloat(), b.height.toFloat())
+                canvas.drawColor(Color.DKGRAY)
+                val paint = Paint().apply { color = Color.WHITE }
+                canvas.drawRect(scene.x, scene.y, 1 - scene.x, 1 - scene.y, paint)
+                for (i in listOf(-1, 1)) for (j in listOf(-1, 1)) {
+                    fun mark(dx: Float, dy: Float, color: Int) {
+                        val x = .5f + i * dx
+                        val y = .5f + j * dy
+                        paint.color = color
+                        canvas.drawRect(x - .018f, y - .018f, x + .018f, y + .018f, paint)
+                    }
+                    mark(.44f - scene.x, .44f - scene.y, Color.BLUE)
+                    mark(.42f * scene.zoom, .42f * scene.zoom, Color.RED)
+                }
+                bytes = java.io.ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
+            } finally { b.recycle() }
+            capture(if (scene.portrait) ExifInterface.ORIENTATION_ROTATE_90 else ExifInterface.ORIENTATION_NORMAL)
+            val file = model.state!!.pages.last().file
+            if (!scene.portrait) assertArrayEquals(bytes, file.readBytes())
+            val image = BitmapFactory.decodeFile(file.path)
+            try {
+                val w = image.width
+                val h = image.height
+                assertEquals(scene.outputWidth, w)
+                assertEquals(scene.outputHeight, h)
+                checkMarks(image, scene)
+                val pixels = IntArray(w * h)
+                image.getPixels(pixels, 0, w, 0, 0, w, h)
+                val proposal = requireNotNull(ImportCropDetector.detect(w, h, pixels))
+                val x = if (scene.portrait) scene.y else scene.x
+                val y = if (scene.portrait) scene.x else scene.y
+                proposal.corners.forEachIndexed { index, corner ->
+                    assertEquals(if (index == 0 || index == 3) x else 1 - x, corner.x, .02f)
+                    assertEquals(if (index < 2) y else 1 - y, corner.y, .02f)
+                }
+                val corrected = rectifyCrop(image, proposal)
+                try { checkMarks(corrected, scene, cropped = true) } finally { corrected.recycle() }
+            } finally { image.recycle() }
+        }
+        main { model.finish() }
+        val input = withContext(Dispatchers.IO) { requireNotNull(model.input()) }
+        val files = model.state!!.pages.map { it.file }
+        val originals = files.map { it.readBytes() }
+        main {
+            val request = requireNotNull(model.request)
+            val revision = requireNotNull(model.state).revision
+            assertTrue(model.transfer { owner.completeContinuousRequest(request, revision, input) })
+        }
+        val plan = normalPdfExportPlan(owner.documentSession) as NormalPdfExportPlan.RecomposeFromPages
+        val pdf = recomposeNormalPdf(app, plan.pages) as NormalPdfRecompositionResult.Ready
+        try {
+            val fd = android.os.ParcelFileDescriptor.open(pdf.file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            android.graphics.pdf.PdfRenderer(fd).use { renderer ->
+                assertEquals(scenes.size, renderer.pageCount)
+                scenes.forEachIndexed { index, scene ->
+                    renderer.openPage(index).use { page ->
+                        assertEquals(scene.outputWidth.toFloat() / scene.outputHeight, page.width.toFloat() / page.height, .01f)
+                        val rendered = Bitmap.createBitmap(scene.outputWidth, scene.outputHeight, Bitmap.Config.ARGB_8888)
+                        try {
+                            page.render(rendered, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            checkMarks(rendered, scene)
+                        } finally { rendered.recycle() }
+                    }
+                    assertArrayEquals(originals[index], files[index].readBytes())
+                }
+            }
+        } finally { deleteNormalPdfRecomposition(pdf.file) }
+    }
+
     @Test fun failurePauseCancelAndLateDuplicateCallbacksNeverDeleteEarlierPagesOrPublishStaleOnes() {
         capture();val first=model.state!!.pages.single().file
         main{model.capture{_,done->done(false)}};waitFor{model.state?.busy==false};assertTrue(first.exists());assertEquals(1,model.state!!.pages.size)
@@ -115,7 +240,7 @@ class ContinuousCaptureInstrumentedTest {
         assertEquals(0,mainWrites.get())
         val sorted=preparation.sorted();val p95=sorted[(sorted.size*0.95).toInt().coerceAtMost(sorted.lastIndex)]
         File(app.getExternalFilesDir(null),"m10-deterministic.csv").writeText(rows.joinToString("\n")+"\n")
-        File(app.getExternalFilesDir(null),"m10-deterministic-summary.txt").writeText("api=36;configuration=1600x1200 JPEG92 synthetic;warmups=3 per repetition;repetitions=3;measured=90;accepted=${model.state!!.pages.size};maxOwnedInFlight=${maximum.get()};queued=0;heartbeats=$heartbeat;mainThreadCaptureWrites=${mainWrites.get()};p50Ms=${sorted[sorted.size/2]};p95Ms=$p95;javaUsedBefore=$javaBefore;javaUsedAfter=${Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()};nativeBefore=$nativeBefore;nativeAfter=${android.os.Debug.getNativeHeapAllocatedSize()};memoryScope=sampled-not-peak;exif90=every-tenth-source;physicalCamera=NOT_RUN\n")
+        File(app.getExternalFilesDir(null),"m10-deterministic-summary.txt").writeText("api=${android.os.Build.VERSION.SDK_INT};configuration=1600x1200 JPEG92 synthetic;warmups=3 per repetition;repetitions=3;measured=90;accepted=${model.state!!.pages.size};maxOwnedInFlight=${maximum.get()};queued=0;heartbeats=$heartbeat;mainThreadCaptureWrites=${mainWrites.get()};p50Ms=${sorted[sorted.size/2]};p95Ms=$p95;javaUsedBefore=$javaBefore;javaUsedAfter=${Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory()};nativeBefore=$nativeBefore;nativeAfter=${android.os.Debug.getNativeHeapAllocatedSize()};memoryScope=sampled-not-peak;exif90=every-tenth-source;physicalCamera=NOT_RUN\n")
         assertEquals(99,model.state!!.pages.size);assertEquals(99,heartbeat);assertEquals(1,maximum.get());assertTrue(p95<=500)
     }
 

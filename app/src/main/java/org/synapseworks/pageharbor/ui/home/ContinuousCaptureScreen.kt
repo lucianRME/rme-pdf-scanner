@@ -7,6 +7,7 @@ import org.synapseworks.pageharbor.ui.theme.RmeSecondaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
 
 import android.Manifest
+import android.view.ViewTreeObserver
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnLayout
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
@@ -178,6 +180,7 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
             }
             DocumentCameraLayout(
                 viewfinder = viewfinder,
+                reserveViewfinderSpace = true,
                 cameraActive = (capture != null || backendOverride != null) && !s.paused && (permission || backendOverride != null),
                 capturing = s.busy,
                 modeSelector = { CaptureModeSelector(s.mode, s.canSelectMode, model::selectMode, onCardCopy = { onCardCopy(s.owner) }) },
@@ -287,31 +290,59 @@ private fun ContinuousCameraPreview(owner:String,singlePage:Boolean,onReady:(Ima
     val lifecycle=LocalLifecycleOwner.current
     val ready by rememberUpdatedState(onReady)
     val unavailable by rememberUpdatedState(onUnavailable)
-    val view=remember(owner){PreviewView(context).apply{implementationMode=PreviewView.ImplementationMode.COMPATIBLE;scaleType=PreviewView.ScaleType.FILL_CENTER}}
+    val view=remember(owner){PreviewView(context).apply{implementationMode=PreviewView.ImplementationMode.COMPATIBLE;scaleType=PreviewView.ScaleType.FIT_CENTER}}
     AndroidView(factory={view},modifier=Modifier.fillMaxSize().testTag("capture-viewfinder"))
-    DisposableEffect(owner,lifecycle,view) {
+    DisposableEffect(owner, lifecycle, view) {
         var disposed=false
         var provider:ProcessCameraProvider?=null
         var preview:Preview?=null
         var image:ImageCapture?=null
         var camera:Camera?=null
+        // A half-turn may keep the same activity, bounds and surface. Read the
+        // attached display before drawing and only update targets on a change.
+        val observerTree = view.viewTreeObserver
+        val rotationListener = ViewTreeObserver.OnPreDrawListener {
+            val rotation = view.display?.rotation
+            if (!disposed && rotation != null && preview?.targetRotation != rotation) {
+                preview?.targetRotation = rotation
+                image?.targetRotation = rotation
+            }
+            true
+        }
+        observerTree.addOnPreDrawListener(rotationListener)
         val observer=Observer<CameraState>{state->if(!disposed&&state.error!=null)unavailable()}
         val future=ProcessCameraProvider.getInstance(context)
         future.addListener({
-            if(!disposed)try {
-                val p=future.get();provider=p
-                check(p.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA))
-                val rotation=view.display?.rotation?:android.view.Surface.ROTATION_0
-                val pre=ContinuousCameraConfiguration.preview(rotation)
-                val cap=if (singlePage) ContinuousCameraConfiguration.singlePageCapture(rotation) else ContinuousCameraConfiguration.capture(rotation)
-                preview=pre;image=cap;pre.setSurfaceProvider(view.surfaceProvider)
-                camera=p.bindToLifecycle(lifecycle,CameraSelector.DEFAULT_BACK_CAMERA,pre,cap)
-                camera!!.cameraInfo.cameraState.observe(lifecycle,observer)
-                ready(cap)
-            }catch(_:Exception){if(!disposed)unavailable()}
+            if (!disposed) view.doOnLayout {
+                if (disposed) return@doOnLayout
+                try {
+                    val p = future.get()
+                    provider = p
+                    val rotation = requireNotNull(view.display).rotation
+                    val pre = ContinuousCameraConfiguration.preview(rotation)
+                    val cap = if (singlePage) ContinuousCameraConfiguration.singlePageCapture(rotation)
+                        else ContinuousCameraConfiguration.capture(rotation)
+                    preview = pre
+                    image = cap
+                    pre.setSurfaceProvider(view.surfaceProvider)
+                    // FIT preserves the common sensor field even when stream sizes differ.
+                    val group = UseCaseGroup.Builder()
+                        .setViewPort(requireNotNull(view.getViewPort(rotation)))
+                        .addUseCase(pre)
+                        .addUseCase(cap)
+                        .build()
+                    camera = p.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, group)
+                    camera!!.cameraInfo.cameraState.observe(lifecycle, observer)
+                    ready(cap)
+                } catch (_: Exception) {
+                    if (!disposed) unavailable()
+                }
+            }
         },ContextCompat.getMainExecutor(context))
         onDispose {
             disposed=true;ready(null)
+            val tree = if (observerTree.isAlive) observerTree else view.viewTreeObserver
+            tree.removeOnPreDrawListener(rotationListener)
             camera?.cameraInfo?.cameraState?.removeObserver(observer)
             val useCases=listOfNotNull(preview,image).toTypedArray()
             if(useCases.isNotEmpty())provider?.unbind(*useCases)

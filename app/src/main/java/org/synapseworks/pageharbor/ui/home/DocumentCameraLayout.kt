@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 
 internal enum class ScanGuide { DOCUMENT, CARD, QR }
 
-/** Preview owns the window; only the controls reserve safe space for system bars. */
+/** Still documents need an unobstructed field. Other scanners keep their edge-to-edge overlay. */
 @Composable
 internal fun DocumentCameraLayout(
     modifier: Modifier = Modifier,
@@ -36,6 +36,7 @@ internal fun DocumentCameraLayout(
     controls: @Composable (Modifier) -> Unit,
     modeSelector: (@Composable () -> Unit)? = null,
     guide: ScanGuide = ScanGuide.DOCUMENT,
+    reserveViewfinderSpace: Boolean = false,
     cameraActive: Boolean = false,
     capturing: Boolean = false,
     shutter: @Composable () -> Unit,
@@ -44,15 +45,7 @@ internal fun DocumentCameraLayout(
         val wide = maxWidth > maxHeight
         val maxDockHeight = (maxHeight * .30f).coerceAtLeast(64.dp)
         val rail = (maxWidth * .30f).coerceIn(144.dp, 250.dp)
-        viewfinder(Modifier.matchParentSize())
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            if (cameraActive) {
-                val guideArea = if (wide) Modifier.absolutePadding(right = rail)
-                    else Modifier.padding(bottom = 112.dp)
-                ScanFeedback(guide, capturing, Modifier.fillMaxSize().then(guideArea))
-            }
-            val dock = if (wide) Modifier.align(AbsoluteAlignment.CenterRight).width(rail).fillMaxHeight()
-                else Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        val dock: @Composable (Modifier) -> Unit = { dock ->
             Surface(modifier = dock, color = MaterialTheme.colorScheme.surface.copy(alpha = .95f)) {
                 if (wide) {
                     Column(Modifier.fillMaxSize().padding(8.dp)) {
@@ -71,6 +64,27 @@ internal fun DocumentCameraLayout(
                         }
                     }
                 }
+            }
+        }
+        if (!reserveViewfinderSpace) viewfinder(Modifier.matchParentSize())
+        val safe = Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+        if (reserveViewfinderSpace && !wide) {
+            // Let the real dock height (including wrapped labels) determine the remaining space.
+            Column(safe) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    viewfinder(Modifier.matchParentSize())
+                    if (cameraActive) ScanFeedback(guide, capturing, Modifier.matchParentSize())
+                }
+                dock(Modifier.fillMaxWidth())
+            }
+        } else {
+            Box(safe) {
+                val area = if (wide) Modifier.absolutePadding(right = rail)
+                    else Modifier.padding(bottom = 112.dp)
+                if (reserveViewfinderSpace) viewfinder(Modifier.matchParentSize().then(area))
+                if (cameraActive) ScanFeedback(guide, capturing, Modifier.fillMaxSize().then(area))
+                dock(if (wide) Modifier.align(AbsoluteAlignment.CenterRight).width(rail).fillMaxHeight()
+                    else Modifier.align(Alignment.BottomCenter).fillMaxWidth())
             }
         }
     }
