@@ -17,6 +17,13 @@ internal const val MAX_VIEW_BYTES = 96L * 1024 * 1024
 internal const val MAX_VIEW_PAGES = 1500
 internal const val VIEW_EDGE = 1440
 internal const val ROWS_PER_CALL = 8
+private const val MAX_STRIP_PIXELS = VIEW_EDGE * ROWS_PER_CALL
+
+/** Pack more rows of narrow pages without increasing the 46,080-byte IPC pixel budget. */
+internal fun rowsPerCall(width: Int): Int {
+    require(width in 1..VIEW_EDGE)
+    return minOf(VIEW_EDGE, MAX_STRIP_PIXELS / width)
+}
 
 /** Owned by one render or synchronized document. Each IPC payload is exactly sized,
  * including the last partial strip. The caller overwrites every pixel before use. */
@@ -24,7 +31,7 @@ internal class PixelRows {
     private var data = IntArray(0)
 
     fun acquire(width: Int, rows: Int): IntArray {
-        require(width in 1..VIEW_EDGE && rows in 1..ROWS_PER_CALL)
+        require(rows in 1..rowsPerCall(width))
         val size = width * rows
         if (data.size != size) data = IntArray(size)
         return data
@@ -98,7 +105,7 @@ class PdfDisplayService : Service() {
                         val bitmap = image ?: return false
                         val y = data.readInt()
                         if (y !in 0 until bitmap.height) return false
-                        val count = minOf(ROWS_PER_CALL, bitmap.height - y)
+                        val count = minOf(rowsPerCall(bitmap.width), bitmap.height - y)
                         val pixels = rows.acquire(bitmap.width, count)
                         bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, count)
                         reply.writeIntArray(pixels)

@@ -100,9 +100,10 @@ internal class PdfDisplayClient private constructor(
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         try {
             val rows = PixelRows()
-            for (row in 0 until h step ROWS_PER_CALL) {
+            val strip = rowsPerCall(w)
+            for (row in 0 until h step strip) {
                 coroutineContext.ensureActive()
-                val height = minOf(ROWS_PER_CALL, h - row)
+                val height = minOf(strip, h - row)
                 val pixels = rows.acquire(w, height)
                 remote.call(2, { it.writeInt(row) }) { it.readIntArray(pixels) }
                 image.setPixels(pixels, 0, w, 0, row, w, height)
