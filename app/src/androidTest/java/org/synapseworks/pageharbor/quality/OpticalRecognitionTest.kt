@@ -1,7 +1,11 @@
 package org.synapseworks.pageharbor.quality
 
 import android.graphics.*
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.os.Bundle
+import java.io.File
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.tasks.Tasks
@@ -85,7 +89,7 @@ class OpticalRecognitionTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("optics") == "yes")
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         val engine = MlKitOcrEngine()
-        val inputs = listOf("Șase țări și țărani", "Măr și pâine", "Cântă în grădină", "Preț și cantitate", "Market receipt")
+        val inputs = listOf("Șase țări și țărani", "Măr și pâine", "Cântă în grădină", "Preț și cantitate", "Market receipt", "ă â î ș ț", "Ă Â Î Ș Ț")
         fun score(truth: String, result: String): String {
             // Diagnostic comparison only. Literal NFC is always the primary score.
             fun base(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD)
@@ -156,6 +160,79 @@ class OpticalRecognitionTest {
             if (total != expected) mistakes++
         }
         Assert.assertEquals(0, mistakes)
+    }
+
+    /** Same synthetic page through both offline recognizers, before and after a PDF round trip. */
+    @Test fun payableAcrossRecognitionPaths() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("optics") == "yes")
+        val cases = listOf(
+            listOf("MARKET", "VAT 1.15", "T O T A L 6.15", "Cash 10.00") to "6.15",
+            listOf("FARMACIE", "TOTAL TVA 1,70", "T0TAL DE PLATA 20,60 LEI") to "20.60",
+            listOf("INVOICE", "Previous balance 71.00", "BALANCE DUE 52.15") to "52.15",
+            listOf("MAGAZIN", "Subtotal 12,00", "Total TVA 2,28", "CARD 14,28") to null,
+            listOf("DINER", "AMOUNT DUE 31.70", "GRAND TOTAL 33.70") to null,
+            listOf("BENZINA", "TOTAL DE PLATA 251,90", "REST 8,10") to "251.90",
+        )
+        val engine = MlKitOcrEngine()
+        var unsafe = 0
+        cases.forEachIndexed { index, (lines, expected) ->
+            val jpeg = render(lines, 64f, DocumentFilter.ORIGINAL)
+            for ((kind, bytes) in listOf("jpeg" to jpeg, "pdf" to roundTrip(jpeg))) {
+                val receipt = requireNotNull(CardRecognition.recognizePrintedPage({ bytes.inputStream() }))
+                val document = engine.recognize(listOf(OcrPage { bytes.inputStream() })).pages.single()
+                Assert.assertNull(document.error)
+                for ((path, page) in listOf("receipt" to receipt, "document" to document)) {
+                    // Classify recognition failures without recording any OCR content.
+                    if (index == 0) {
+                        val compact = page.text.replace(Regex("""[ \t]"""), "")
+                        val label = Regex("""(?im)^T[0O]TAL""").containsMatchIn(compact)
+                        val digits = "6.15" in compact
+                        val sameLine = Regex("""(?im)^T[0O]TAL6[.]15$""").containsMatchIn(compact)
+                        record("structure_${kind}_$path", "label=$label digits=$digits aligned=$sameLine")
+                    }
+                    for (positioned in listOf(false, true)) {
+                        val layout = if (positioned) requireNotNull(page.layout) else null
+                        val result = requireNotNull(ReceiptParser.parse(page.text, layout))
+                        val total = result.draft().normalized(ReceiptRules())?.get(ReceiptField.TOTAL)
+                        val status = when {
+                            total == null -> if (expected == null) "withheld" else "missing"
+                            total == expected -> "correct"
+                            else -> "incorrect"
+                        }
+                        if (status == "incorrect") unsafe++
+                        record("payable_${index}_${kind}_${path}_$positioned", status)
+                    }
+                }
+            }
+        }
+        Assert.assertEquals(0, unsafe)
+    }
+
+    private fun roundTrip(bytes: ByteArray): ByteArray {
+        val file = File.createTempFile("synthetic", ".pdf", inst.targetContext.cacheDir)
+        val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inMutable = true })
+        try {
+            val pdf = PdfDocument()
+            try {
+                val info = PdfDocument.PageInfo.Builder(image.width, image.height, 1).create()
+                val page = pdf.startPage(info)
+                try { page.canvas.drawBitmap(image, null, Rect(0, 0, image.width, image.height), null) }
+                finally { pdf.finishPage(page) }
+                file.outputStream().use { pdf.writeTo(it) }
+            } finally { pdf.close() }
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    renderer.openPage(0).use { page ->
+                        image.eraseColor(Color.WHITE)
+                        page.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    }
+                }
+            }
+            return ByteArrayOutputStream().also { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }.toByteArray()
+        } finally {
+            image.recycle()
+            file.delete()
+        }
     }
 
     @Test fun printedFields() {
