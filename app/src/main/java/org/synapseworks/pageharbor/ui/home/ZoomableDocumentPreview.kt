@@ -128,7 +128,7 @@ internal fun toggleDocumentPreviewZoom(
 }
 
 /** Retained layers may re-record a painter after its owner has released the bitmap's pixels. */
-private class PreviewBitmapPainter(private val bitmap: ImageBitmap) : Painter() {
+internal class PreviewBitmapPainter(private val bitmap: ImageBitmap) : Painter() {
     private val delegate = BitmapPainter(bitmap)
     override val intrinsicSize = delegate.intrinsicSize
 
@@ -151,6 +151,7 @@ internal fun ZoomableDocumentPreview(
     modifier: Modifier = Modifier,
     exposeDescription: Boolean = true,
     fitPortraitWidth: Boolean = false,
+    fullBleed: Boolean = false,
     passage: Rect? = null,
     position: DocumentPreviewPosition = remember(resetKey) { DocumentPreviewPosition() },
     onPageSwipe: ((Int) -> Unit)? = null,
@@ -161,7 +162,7 @@ internal fun ZoomableDocumentPreview(
     val painter = remember(bitmap) { PreviewBitmapPainter(bitmap) }
     val transform = position.transform
     var viewport by remember(resetKey) { mutableStateOf(IntSize.Zero) }
-    val previewPadding = if (fitPortraitWidth) 0.dp else PageHarborSpacing.small
+    val previewPadding = if (fitPortraitWidth || fullBleed) 0.dp else PageHarborSpacing.small
     val totalPaddingPx = with(LocalDensity.current) { previewPadding.toPx() * 2f }
     val content = fittedDocumentPreviewContentSize(
         viewport.width, viewport.height, bitmap.width, bitmap.height, totalPaddingPx,
@@ -211,7 +212,7 @@ internal fun ZoomableDocumentPreview(
     }
     Surface(
         modifier = previewModifier,
-        shape = MaterialTheme.shapes.large,
+        shape = if (fullBleed) androidx.compose.ui.graphics.RectangleShape else MaterialTheme.shapes.large,
         color = MaterialTheme.rmeColors.previewBackground,
         tonalElevation = 0.dp,
     ) {

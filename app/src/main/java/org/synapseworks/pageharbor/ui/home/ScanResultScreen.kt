@@ -627,7 +627,7 @@ fun ScanResultScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(
-                        horizontal = PageHarborLayout.compactScreenHorizontalPadding,
+                        horizontal = PageHarborSpacing.small,
                         vertical = PageHarborSpacing.small,
                     ),
                 verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.small),
@@ -675,6 +675,7 @@ fun ScanResultScreen(
                         pageNumber = selectedPageIndex + 1,
                         pageCount = documentPages.size,
                         modifier = Modifier.fillMaxWidth(),
+                        fullBleed = true,
                         minHeight = previewMinHeight,
                         maxHeight = previewMaxHeight,
                         onPageSwipe = if (layoutActionsEnabled && documentPages.size > 1) { step ->

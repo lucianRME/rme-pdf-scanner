@@ -36,7 +36,12 @@
     <string name="import_crop_finding">Finding page edges…</string>
     <string name="import_crop_preparing">Preparing crop…</string>
     <string name="import_crop_failed">Couldn’t prepare this crop. The original is still available.</string>
-    <string name="import_crop_drag">Drag the corners to outline the page.</string>
+    <string name="import_crop_drag">Drag a corner or an edge to frame the page.</string>
+    <string name="import_crop_top">Top edge</string>
+    <string name="import_crop_right">Right edge</string>
+    <string name="import_crop_bottom">Bottom edge</string>
+    <string name="import_crop_left">Left edge</string>
+    <string name="import_crop_reset">Reset to full image</string>
     <string name="import_crop_original">Original photo</string>
     <string name="import_crop_proposal">Review the edges and check that all text is visible.</string>
     <string name="import_crop_preview">Preview crop</string>

@@ -45,6 +45,9 @@ internal class ImportCropViewModel(app: Application) : AndroidViewModel(app) {
     var state: ImportCropState? by mutableStateOf(null)
         private set
 
+    // Retain a pending adjustment through rotation, only for this in-memory review.
+    var adjustment: PageCrop? by mutableStateOf(null)
+
     fun open(session: DocumentSession, revision: Long, index: Int, automatic: Boolean, release: () -> Unit): Boolean {
         val page = session.pages.getOrNull(index)?.takeIf(DocumentPage::supportsImportCrop) ?: return false
         if (owner != null) return false
@@ -99,6 +102,7 @@ internal class ImportCropViewModel(app: Application) : AndroidViewModel(app) {
             // Publishing advances the revision and can wake observers inline. Detach the
             // old review first so its revision callback cannot discard the transferred page.
             val pending = task
+            adjustment = null
             owner = null
             task = null
             state = null
@@ -133,6 +137,7 @@ internal class ImportCropViewModel(app: Application) : AndroidViewModel(app) {
     fun close() {
         val review = owner ?: return
         val pending = task
+        adjustment = null
         owner = null
         task = null
         state = null

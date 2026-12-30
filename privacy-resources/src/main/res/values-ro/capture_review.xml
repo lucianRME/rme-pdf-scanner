@@ -36,7 +36,12 @@
     <string name="import_crop_finding">Se caută marginile paginii…</string>
     <string name="import_crop_preparing">Se pregătește decuparea…</string>
     <string name="import_crop_failed">Decuparea nu a reușit. Originalul este încă disponibil.</string>
-    <string name="import_crop_drag">Trage colțurile până la marginile paginii.</string>
+    <string name="import_crop_drag">Trage colțurile sau laturile pentru a încadra pagina.</string>
+    <string name="import_crop_top">Latura de sus</string>
+    <string name="import_crop_right">Latura din dreapta</string>
+    <string name="import_crop_bottom">Latura de jos</string>
+    <string name="import_crop_left">Latura din stânga</string>
+    <string name="import_crop_reset">Revino la imaginea întreagă</string>
     <string name="import_crop_original">Fotografie originală</string>
     <string name="import_crop_proposal">Verifică marginile și asigură-te că tot textul este vizibil.</string>
     <string name="import_crop_preview">Vezi decupajul</string>

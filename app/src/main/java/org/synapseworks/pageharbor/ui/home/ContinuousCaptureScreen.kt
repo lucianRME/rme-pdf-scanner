@@ -84,7 +84,7 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
             val selected = index.coerceIn(0, s.pages.lastIndex.coerceAtLeast(0))
             val document = s.mode == CaptureMode.DOCUMENT
             PageReviewLayout(
-                preview = { imageSpace ->
+                preview = {
                     if (s.mode == CaptureMode.BOOK) {
                         Text(stringResource(PrivacyR.string.camera_book_review), style = MaterialTheme.typography.titleLarge)
                     }
@@ -98,8 +98,10 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
                             FilteredPreviewRequest(selected.toLong(), page.file.toURI().toString(), DocumentFilter.ORIGINAL,
                                 DocumentPageRotation.DEGREES_0, page.metadata),
                             android.net.Uri.fromFile(page.file), selected + 1, s.pages.size,
-                            minHeight = 100.dp,
-                            maxHeight = minOf(imageSpace, if (s.pages.size == 1) 460.dp else 300.dp),
+                            modifier = Modifier.weight(1f),
+                            minHeight = 1.dp,
+                            maxHeight = androidx.compose.ui.unit.Dp.Infinity,
+                            fullBleed = true,
                             onPageSwipe = if (s.pages.size > 1) { delta ->
                                 index = (selected + delta).coerceIn(s.pages.indices)
                             } else null,

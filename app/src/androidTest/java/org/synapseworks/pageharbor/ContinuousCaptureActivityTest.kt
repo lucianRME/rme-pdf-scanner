@@ -165,6 +165,52 @@ class ContinuousCaptureActivityTest {
         assertTrue(first.file.exists())
     }
 
+    @Test fun eightAdjustmentsRetainPerspectiveThroughRecreationAndOnlyApplyOnConfirmation() {
+        openDocumentFromPreview()
+        capture(1)
+        click("capture-use")
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("import-crop-adjust").fetchSemanticsNodes().isNotEmpty() }
+        click("import-crop-adjust")
+        val crop = ViewModelProvider(compose.activity)[org.synapseworks.pageharbor.document.crop.ImportCropViewModel::class.java]
+        val before = owner().documentSession
+        val initial = checkNotNull(crop.adjustment)
+        for (i in 0..3) {
+            for ((type, count) in listOf("corner" to 4, "edge" to 2)) {
+                val handle = compose.onNodeWithTag("import-crop-$type-$i").assertIsDisplayed()
+                val actions = handle.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+                assertEquals(count, actions.size)
+                assertTrue(actions.all { it.label.isNotBlank() })
+            }
+        }
+        compose.onNodeWithTag("import-crop-edge-0").performTouchInput {
+            swipe(center, center + androidx.compose.ui.geometry.Offset(0f, 42f), durationMillis = 250)
+        }
+        compose.waitForIdle()
+        val dragged = checkNotNull(crop.adjustment)
+        assertTrue(dragged.corners[0].y > initial.corners[0].y)
+        assertEquals(dragged.corners[0].y, dragged.corners[1].y, .0001f)
+        assertEquals(initial.corners.takeLast(2), dragged.corners.takeLast(2))
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithTag("import-crop-edge-0").assertIsDisplayed()
+        assertEquals(dragged, crop.adjustment)
+        click("import-crop-reset")
+        assertEquals(initial, crop.adjustment)
+        val actions = compose.onNodeWithTag("import-crop-edge-1").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+        compose.runOnIdle { assertTrue(actions.first().action()) }
+        val adjusted = checkNotNull(crop.adjustment)
+        assertTrue(adjusted.corners[1].x < initial.corners[1].x)
+        click("import-crop-preview-adjusted")
+        compose.waitUntil(30_000) { crop.state?.canApply == true }
+        assertEquals(adjusted, crop.state!!.crop)
+        assertSame(before, owner().documentSession)
+        click("import-crop-use")
+        compose.waitUntil(30_000) { crop.state == null }
+        assertSame(before.pages.first(), owner().documentPages.first())
+        assertNotEquals(before.pages.last().id, owner().documentPages.last().id)
+        assertArrayEquals(bytes, source.readBytes())
+    }
+
     @Test fun manualDocumentCapturesOnePageRetakesAndOpensReviewedCrop() {
         val original = owner().documentSession
         openDocumentFromPreview()

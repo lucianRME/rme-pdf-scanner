@@ -7,43 +7,48 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Keep the decision visible without putting a fixed-height footer over the image or large text. */
+/** Measure the controls first. Only the space left over belongs to the page. */
 @Composable
 internal fun PageReviewLayout(
-    preview: @Composable ColumnScope.(Dp) -> Unit,
+    preview: @Composable ColumnScope.() -> Unit,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-        val scale = LocalDensity.current.fontScale
-        val spacing = Arrangement.spacedBy(8.dp)
-        val imageSpace = (maxHeight - 28.dp - 34.dp * scale).coerceAtLeast(132.dp)
-        val frame = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        when {
-            maxWidth >= 680.dp && maxWidth > maxHeight -> {
-                Row(Modifier.widthIn(max = 1080.dp).fillMaxSize().then(frame),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Column(Modifier.weight(1.5f).verticalScroll(rememberScrollState()), spacing) { preview(imageSpace) }
-                    Column(
-                        Modifier.weight(1f).align(Alignment.CenterVertically).verticalScroll(rememberScrollState()),
-                        spacing, content = actions,
-                    )
-                }
+    val spacing = Arrangement.spacedBy(6.dp)
+    val scale = LocalDensity.current.fontScale
+    val pane: @Composable (Modifier) -> Unit = { modifier ->
+        BoxWithConstraints(modifier) {
+            // Short windows can scroll the entire page pane without scrolling the actions away.
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .height(maxOf(maxHeight, 132.dp + 94.dp * scale)),
+                spacing, content = preview,
+            )
+        }
+    }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (maxWidth > maxHeight && maxWidth >= 500.dp) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                pane(Modifier.weight(1f).fillMaxHeight())
+                Column(
+                    Modifier.width((this@BoxWithConstraints.maxWidth * .4f).coerceIn(224.dp, 392.dp))
+                        .align(Alignment.CenterVertically).verticalScroll(rememberScrollState()),
+                    spacing, content = actions,
+                )
             }
-            maxHeight < 420.dp || scale >= 1.5f && maxHeight < 560.dp -> {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).then(frame), spacing) {
-                    preview(imageSpace)
-                    actions()
-                }
-            }
-            else -> {
-                Column(Modifier.widthIn(max = 640.dp).fillMaxSize().then(frame), spacing) {
-                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), spacing) { preview((imageSpace - 188.dp).coerceAtLeast(148.dp)) }
-                    Column(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * .55f).verticalScroll(rememberScrollState()),
-                        spacing, content = actions)
-                }
+        } else {
+            Column(Modifier.fillMaxSize(), spacing) {
+                pane(Modifier.weight(1f).fillMaxWidth())
+                Column(
+                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = 600.dp).fillMaxWidth()
+                        .heightIn(max = this@BoxWithConstraints.maxHeight * .52f)
+                        .verticalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                    spacing, content = actions,
+                )
             }
         }
     }

@@ -19,11 +19,24 @@ internal data class PageCrop(val corners: List<CropPoint>) {
         })
     }
 
-    fun moveCorner(index: Int, dx: Float, dy: Float): PageCrop {
-        val point = corners[index]
-        val moved = CropPoint((point.x + dx).coerceIn(0f, 1f), (point.y + dy).coerceIn(0f, 1f))
-        val updated = corners.toMutableList().apply { set(index, moved) }
-        return runCatching { PageCrop(updated) }.getOrDefault(this)
+    fun moveCorner(index: Int, dx: Float, dy: Float): PageCrop = moveHandle(index, dx, dy)
+
+    // Handles 0–3 are vertices, 4–7 are the sides starting at each vertex.
+    // Clamp a side as a unit so reaching the image boundary never changes its slope.
+    fun moveHandle(index: Int, dx: Float, dy: Float): PageCrop {
+        if (index !in 0..7 || !dx.isFinite() || !dy.isFinite()) return this
+        val first = index % 4
+        val last = if (index < 4) first else (first + 1) % 4
+        val a = corners[first]
+        val b = corners[last]
+        val x = if (index == 4 || index == 6) 0f else dx.coerceIn(-minOf(a.x, b.x), 1f - maxOf(a.x, b.x))
+        val y = if (index == 5 || index == 7) 0f else dy.coerceIn(-minOf(a.y, b.y), 1f - maxOf(a.y, b.y))
+        if (x == 0f && y == 0f) return this
+        val moved = corners.mapIndexed { i, p ->
+            if (i == first || i == last) CropPoint(p.x + x, p.y + y) else p
+        }
+        // An invalid move leaves the last safe preview intact.
+        return try { PageCrop(moved) } catch (_: IllegalArgumentException) { this }
     }
 
     fun outputSize(width: Int, height: Int): Pair<Int, Int> {

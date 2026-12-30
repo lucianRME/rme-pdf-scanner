@@ -62,6 +62,8 @@ internal fun FilteredDocumentPreview(
     modifier: Modifier = Modifier,
     minHeight: Dp = PageHarborLayout.documentPreviewMinHeight,
     maxHeight: Dp = PageHarborLayout.documentPreviewMaxHeight,
+    fullBleed: Boolean = false,
+    fixedFrame: Boolean = false,
     onPageSwipe: ((Int) -> Unit)? = null,
 ) {
     val contentResolver = LocalContext.current.contentResolver
@@ -91,7 +93,10 @@ internal fun FilteredDocumentPreview(
         val ratio = dimensions.width!!.toFloat() / dimensions.height!!
         if (request.rotation == DocumentPageRotation.DEGREES_90 || request.rotation == DocumentPageRotation.DEGREES_270) 1f / ratio else ratio
     } else 0.72f
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = if (fullBleed) Alignment.Center else Alignment.TopStart,
+    ) {
         val fittedHeight = (maxWidth / aspectRatio).coerceIn(minHeight, maxHeight)
         Column {
             Surface(
@@ -100,7 +105,7 @@ internal fun FilteredDocumentPreview(
                     .height(fittedHeight)
                     .onSizeChanged { viewport = it }
                     .semantics { contentDescription = description },
-                shape = MaterialTheme.shapes.large,
+                shape = if (fullBleed) androidx.compose.ui.graphics.RectangleShape else MaterialTheme.shapes.large,
                 color = MaterialTheme.rmeColors.previewBackground,
             ) {
                 Box(
@@ -118,7 +123,19 @@ internal fun FilteredDocumentPreview(
                             style = MaterialTheme.typography.bodyMedium,
                         )
 
-                        is ManagedDocumentPreviewState.Ready -> ZoomableDocumentPreview(
+                        is ManagedDocumentPreviewState.Ready -> if (fixedFrame) {
+                            // A manual crop uses image coordinates. Zoom and padding would
+                            // move pixels independently of the adjustment overlay.
+                            androidx.compose.foundation.Image(
+                                painter = remember(state.owner) {
+                                    PreviewBitmapPainter(state.owner.bitmap.asImageBitmap())
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            )
+                        } else ZoomableDocumentPreview(
+                            fullBleed = fullBleed,
                             modifier = Modifier.fillMaxSize(),
                             bitmap = state.owner.bitmap.asImageBitmap(),
                             resetKey = request,

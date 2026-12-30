@@ -48,8 +48,9 @@ internal fun CurvatureScreen(model:CurvatureViewModel,onApply:()->Unit) {
                     filter = review.page.filter,
                     adjustments = review.page.adjustments,
                     corners = corners,
-                    onMove = { index, dx, dy -> corners = corners?.moveCorner(index, dx, dy) },
+                    onMove = { index, dx, dy -> corners = corners?.moveHandle(index, dx, dy) },
                     cornerTag = "book-crop",
+                    maxImageHeight = 400.dp,
                 )
                 RmePrimaryButton(
                     onClick = { model.updateCorners(requireNotNull(corners)); corners = null },
