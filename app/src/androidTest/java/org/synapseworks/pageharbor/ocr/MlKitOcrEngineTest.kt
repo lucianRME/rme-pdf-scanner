@@ -26,6 +26,51 @@ import org.synapseworks.pageharbor.ocr.persistence.BundledLatinOcrResultMapper
 class MlKitOcrEngineTest {
     private val engine = MlKitOcrEngine()
 
+    @Test fun detailDecodeKeepsPositionedTextAndFallsBackAfterAnInterruptedRead() {
+        val bitmap = Bitmap.createBitmap(2250, 3000, Bitmap.Config.ARGB_8888)
+        val out = ByteArrayOutputStream()
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+            canvas.drawText("Paper 8120", 120f, 530f, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 84f })
+            canvas.setBitmap(null)
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out))
+        } finally {
+            bitmap.recycle()
+        }
+        val bytes = out.toByteArray()
+        for (fail in listOf(false, true)) {
+            var opens = 0
+            val streams = mutableListOf<TrackingInputStream>()
+            val page = OcrPage(imageMetadata = org.synapseworks.pageharbor.document.session.DocumentImageMetadata(bytes.size.toLong())) {
+                opens++
+                if (fail && opens == 2) throw java.io.IOException()
+                TrackingInputStream(bytes).also(streams::add)
+            }
+            val result = engine.recognize(listOf(page)).pages.single()
+            assertTrue(streams.all { it.wasClosed })
+            val detail = Runtime.getRuntime().maxMemory() >= 128L * 1024 * 1024
+            if (fail && !detail) {
+                assertTrue(result.error != null)
+                continue
+            }
+            assertNull(result.error)
+            assertTrue(result.text.contains("8120"))
+            assertEquals(if (detail && !fail) 2400 else 1500, result.layout!!.imageHeightPx)
+        }
+        var opens = 0
+        val page = OcrPage(imageMetadata = org.synapseworks.pageharbor.document.session.DocumentImageMetadata(bytes.size.toLong())) {
+            if (++opens == 2) throw java.util.concurrent.CancellationException()
+            TrackingInputStream(bytes)
+        }
+        try {
+            engine.recognize(listOf(page))
+            org.junit.Assert.fail("Canceled decoding must not fall through to a second decode")
+        } catch (_: java.util.concurrent.CancellationException) {
+            assertEquals(2, opens)
+        }
+    }
+
     @Test fun measureLiteralRecognitionWithoutFoldingAccents() {
         val fixtures = listOf("First marker", "Second page", "Șase țări și țărani", "Măr și pâine")
         val results = engine.recognize(fixtures.map(::pageWithText)).pages

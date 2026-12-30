@@ -2,6 +2,7 @@ package org.synapseworks.pageharbor.ocr
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -152,6 +153,54 @@ internal object MlKitTextRecognitionPipeline {
         )
     }
 
+    /** Reduce one strip at a time. Recognize the whole assembled page exactly once. */
+    @Suppress("DEPRECATION")
+    private fun decodeStrips(page: OcrPage, bounds: BitmapFactory.Options, target: Pair<Int, Int>): Bitmap? {
+        var owned: Bitmap? = null
+        return try {
+            page.openJpegStream().use { source ->
+                val decoder = BitmapRegionDecoder.newInstance(source, false) ?: return null
+                try {
+                    val width = bounds.outWidth
+                    val height = bounds.outHeight
+                    if (decoder.width != width || decoder.height != height) return null
+                    val bitmap = Bitmap.createBitmap(target.first, target.second, Bitmap.Config.ARGB_8888)
+                    owned = bitmap
+                    val canvas = Canvas(bitmap)
+                    try {
+                        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                        for (top in 0 until height step OcrBitmapDecodePolicy.STRIP_HEIGHT) {
+                            if (Thread.currentThread().isInterrupted) throw CancellationException()
+                            val bottom = minOf(top + OcrBitmapDecodePolicy.STRIP_HEIGHT, height)
+                            val strip = decoder.decodeRegion(Rect(0, top, width, bottom), null) ?: return null
+                            try {
+                                val dest = Rect(0, top * bitmap.height / height, bitmap.width, bottom * bitmap.height / height)
+                                canvas.drawBitmap(strip, null, dest, paint)
+                            } finally {
+                                strip.recycle()
+                            }
+                        }
+                    } finally {
+                        // A software canvas can retain the page's native pixels even
+                        // after recycle(). Detach before returning or falling back.
+                        canvas.setBitmap(null)
+                    }
+                    bitmap
+                } finally {
+                    decoder.recycle()
+                }
+            }.also { owned = null }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
+            null
+        } finally {
+            owned?.recycle()
+        }
+    }
+
     /** Two-pass bounded decode shared by every script; source streams are always closed. */
     private fun decodeBoundedBitmap(page: OcrPage): Bitmap? {
         if (org.synapseworks.pageharbor.document.session.DEFAULT_DOCUMENT_SOURCE_LIMITS.imageConstraintViolation(page.imageMetadata) != null) {
@@ -162,6 +211,8 @@ internal object MlKitTextRecognitionPipeline {
             page.openJpegStream().use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             return null
         }
@@ -178,6 +229,12 @@ internal object MlKitTextRecognitionPipeline {
             width = bounds.outWidth,
             height = bounds.outHeight,
         ) ?: return null
+        if (sampleSize == 2 && bounds.outMimeType == "image/jpeg") {
+            val target = OcrBitmapDecodePolicy.regionalTarget(
+                bounds.outWidth, bounds.outHeight, page.imageMetadata.sourceByteCount, Runtime.getRuntime().maxMemory(),
+            )
+            if (target != null) decodeStrips(page, bounds, target)?.let { return it }
+        }
         val decodeOptions = BitmapFactory.Options().apply {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -190,6 +247,8 @@ internal object MlKitTextRecognitionPipeline {
                     null
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             null
         }
