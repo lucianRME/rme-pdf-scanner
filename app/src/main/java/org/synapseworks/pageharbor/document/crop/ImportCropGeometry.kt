@@ -114,23 +114,70 @@ internal object ImportCropDetector {
         val yRange = supportedMiddle(left, right, width, strict) ?: return null
         val topEdge = fit(top, xRange, height) ?: return null
         val bottomEdge = fit(bottom, xRange, height) ?: return null
-        val leftEdge = fit(left, yRange, width) ?: return null
-        val rightEdge = fit(right, yRange, width) ?: return null
+        var leftEdge = fit(left, yRange, width) ?: return null
+        var rightEdge = fit(right, yRange, width) ?: return null
         // A straight fit through the middle can cut across curved ends. Reject a
         // sustained outward deviation. A short bright patch touching a straight
         // side is not enough evidence of curvature.
         fun extendsPast(edge: IntArray, line: Line, depth: Int, direction: Int): Boolean {
             val tolerance = maxOf(2f, depth * .012f)
+            val vertical = edge === left || edge === right
+            val supported = maxOf(3, (yRange.last - yRange.first + 1) / 12)
             var run = 0
+            var crossesInk = false
             for (i in edge.indices) {
-                val outside = direction * (edge[i] - line.at(i.toFloat())) > tolerance
-                run = if (outside) run + 1 else 0
-                if (run >= maxOf(3, edge.size / 20)) return true
+                val fitted = line.at(i.toFloat())
+                if (direction * (edge[i] - fitted) <= tolerance) {
+                    run = 0
+                    crossesInk = false
+                    continue
+                }
+                if (++run >= maxOf(3, edge.size / 20)) return true
+                // A gentle bend near an end can clip the last printed line.
+                // With ink just outside the fitted side, measure persistence
+                // against the sheet (the middle 60% / 12 is 5% of its height).
+                if (vertical) {
+                    val x = if (direction < 0) kotlin.math.ceil(fitted).toInt() - 1 else fitted.toInt() + 1
+                    if (x in 0 until width) {
+                        val paper = light[i * width + edge[i]].toInt() and 255
+                        val sample = light[i * width + x].toInt() and 255
+                        if (sample < paper - 45) crossesInk = true
+                    }
+                    if (crossesInk && run >= supported) return true
+                }
             }
             return false
         }
-        if (extendsPast(left, leftEdge, width, -1) || extendsPast(right, rightEdge, width, 1) ||
-            extendsPast(top, topEdge, height, -1) || extendsPast(bottom, bottomEdge, height, 1)) return null
+        if (extendsPast(top, topEdge, height, -1) || extendsPast(bottom, bottomEdge, height, 1)) return null
+        val bowed = extendsPast(left, leftEdge, width, -1) || extendsPast(right, rightEdge, width, 1)
+        if (bowed) {
+            if (!strict) return null
+            // Retain a little surround for a mildly bowed printed sheet. A
+            // quadrilateral cannot straighten the bow, but it can enclose it.
+            val span = left.indices.maxOf { right[it] - left[it] }
+            val first = left.indices.first { right[it] - left[it] >= span * 4 / 5 }
+            val last = left.indices.last { right[it] - left[it] >= span * 4 / 5 }
+            val trim = (last - first) / 12
+            val start = first + trim
+            val end = last - trim
+            if (end - start < height / 5) return null
+            fun outside(edge: IntArray, direction: Int): Line? {
+                val slope = (edge[end] - edge[start]).toFloat() / (end - start)
+                if (abs(slope) > .6f) return null
+                var outer = Float.NEGATIVE_INFINITY
+                var inner = Float.POSITIVE_INFINITY
+                for (y in edge.indices) {
+                    if (edge[y] !in 0 until width) continue
+                    val distance = direction * (edge[y] - slope * y)
+                    outer = maxOf(outer, distance)
+                    if (y in start..end) inner = minOf(inner, distance)
+                }
+                if (outer - inner > .075f * span) return null
+                return Line(slope, outer * direction)
+            }
+            leftEdge = outside(left, -1) ?: return null
+            rightEdge = outside(right, 1) ?: return null
+        }
 
         fun corner(vertical: Line, horizontal: Line): CropPoint {
             val x = (vertical.offset + vertical.slope * horizontal.offset) / (1 - vertical.slope * horizontal.slope)
@@ -151,7 +198,7 @@ internal object ImportCropDetector {
         if (area < (if (strict) .12 else .25) || component.size < area * width * height * .75) return null
         if (strict) {
             // Require support near all corners, not merely a fit through the middle.
-            val tolerance = maxOf(2f, width * .025f)
+            val tolerance = maxOf(2f, width * if (bowed) .05f else .025f)
             if (corners.any { corner ->
                 val y = corner.y * (height - 1)
                 val x = corner.x * (width - 1)
@@ -233,9 +280,12 @@ internal object ImportCropDetector {
         var tail = 0
         var largest: Region? = null
         var runnerUp = 0
+        var runnerStart = 0
+        var third = 0
         // Dark print is absent from the flood fill. Require at least 75% bright
         // coverage of the minimum page, then check its actual outline after fitting.
         val minimumArea = if (bridge) width * height * 9 / 100 else width * height * 3 / 16
+        val minimumLeaf = if (bridge) minimumArea / 2 else minimumArea
         for (start in bright.indices) {
             if (start % 8192 == 0) checkActive()
             if (!bright[start]) continue
@@ -257,18 +307,67 @@ internal object ImportCropDetector {
                 if (index >= width) add(index - width)
                 if (index < light.size - width) add(index + width)
             }
-            val previous = largest?.size ?: 0
+            val previous = largest
             val size = tail - first
-            if (size >= minimumArea && size > previous) {
-                runnerUp = maxOf(previous, runnerUp)
+            if (size >= minimumLeaf && (previous == null || size > previous.size)) {
+                if (previous != null) {
+                    third = runnerUp
+                    runnerUp = previous.size
+                    runnerStart = previous.start
+                }
                 largest = Region(queue, first, size)
-            } else {
-                runnerUp = maxOf(size, runnerUp)
+            } else if (size > runnerUp) {
+                third = runnerUp
+                runnerUp = size
+                runnerStart = first
+            } else if (size > third) {
+                third = size
             }
         }
-        // A dark gutter can divide a spread into two plausible pages. Do not select
-        // just one. The second pass may still reconnect a page split by printed rules.
-        return largest?.takeIf { runnerUp * 2 < it.size }
+        val page = largest ?: return null
+        if (runnerUp * 2 < page.size) return page.takeIf { it.size >= minimumArea }
+        // Never select just one of two plausible leaves. On the strict retry
+        // only, check for a narrow, continuous binding before fitting both.
+        // The third panel of a foldout can be much smaller than the other
+        // two. Ignore isolated specks only, up to a single line of pixels.
+        if (!bridge || third >= minOf(width, height) || page.size + runnerUp < minimumArea) return null
+        val other = Region(queue, runnerStart, runnerUp)
+        if (!shareBinding(page, other, width, height, checkActive)) return null
+        val first = if (page.start < other.start) page else other
+        val last = if (first === page) other else page
+        // Compact across intervening specks. Only this queue is modified.
+        if (first.start + first.size != last.start) {
+            queue.copyInto(queue, first.start + first.size, last.start, last.start + last.size)
+        }
+        return Region(queue, first.start, first.size + last.size)
+    }
+
+    private fun shareBinding(a: Region, b: Region, width: Int, height: Int, checkActive: () -> Unit): Boolean {
+        fun spans(r: Region): Pair<IntArray, IntArray> {
+            val left = IntArray(height) { width }
+            val right = IntArray(height) { -1 }
+            for (i in r.start until r.start + r.size) {
+                if (i % 8192 == 0) checkActive()
+                val y = r.queue[i] / width
+                val x = r.queue[i] % width
+                left[y] = minOf(left[y], x)
+                right[y] = maxOf(right[y], x)
+            }
+            return left to right
+        }
+        val (al, ar) = spans(a)
+        val (bl, br) = spans(b)
+        var covered = 0
+        var adjacent = 0
+        for (y in 0 until height) {
+            if (ar[y] < 0 && br[y] < 0) continue
+            covered++
+            if (ar[y] < 0 || br[y] < 0) continue
+            val span = maxOf(ar[y], br[y]) - minOf(al[y], bl[y]) + 1
+            val gap = maxOf(al[y] - br[y], bl[y] - ar[y]) - 1
+            if (gap in 1..maxOf(2, span / 30)) adjacent++
+        }
+        return adjacent * 5 >= covered * 4
     }
 
     private fun supportedMiddle(first: IntArray, last: IntArray, depth: Int, strict: Boolean): IntRange? {
