@@ -54,7 +54,7 @@ internal object OcrTableReadingOrder {
                 index += table.rows.size
             }
         }
-        if (tables.isEmpty()) return null
+        if (tables.isEmpty()) return if (abs(angleDegrees) <= 3f) labelledRows(fragments, bands, height) else null
 
         val tableMembers = tables.flatMap(Table::members).toHashSet()
         val plainRegions = fragments.filterNot { it in tableMembers }.groupBy { fragment ->
@@ -67,6 +67,71 @@ internal object OcrTableReadingOrder {
             }
             addAll(proseBlocks(plainRegions[tables.size].orEmpty(), height))
         }
+    }
+
+    private val measurement = Regex(
+        """[+−-]?[0-9]{1,8}(?:[.,][0-9]{1,6})?\s*(?:mm|cm|m|km|pt|px|ft|in|µm|mg|g|kg|ml|l|ms|s|hz|khz|°[cf]?|%)?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Scales and labelled lists have repeated horizontal anchors but often lack the
+    // regular cell grid of a table. Require evidence across the page before changing
+    // recognizer order. An ordinary multi-column paragraph vetoes this fallback.
+    private fun labelledRows(
+        source: List<Fragment>,
+        bands: List<List<Fragment>>,
+        height: Float,
+    ): List<OrderedOcrBlock>? {
+        if (bands.size < 3) return null
+        val rows = bands.filter { it.size > 1 }
+        if (rows.size < 3 || rows.any { !hasGutters(it, height) }) return null
+        fun shortLabel(cell: Fragment): Boolean {
+            val text = cell.line.text
+            return text.length <= 16 && text.any(Char::isDigit) && text.count(Char::isWhitespace) <= 2
+        }
+        val scales = mutableListOf<Float>()
+        var numericScales = 0
+        val labels = mutableListOf<List<Fragment>>()
+        for ((i, row) in bands.withIndex()) {
+            if (row.size == 1) continue
+            if (row.size >= 3 && row.all(::shortLabel)) {
+                if (row.count { measurement.matches(it.line.text) } * 4 >= row.size * 3) numericScales++
+                scales += row.baseline
+                continue
+            }
+            // Running titles and folios can also have distant page numbers.
+            if ((i == 0 || i == bands.lastIndex) && row.size <= 3 &&
+                row.all { it.line.text.length <= 32 } && row.drop(1).all(::shortLabel)) continue
+            val key = row.first()
+            val body = row.last()
+            val indent = body.bounds.left - key.bounds.left
+            val next = bands.getOrNull(i + 1)?.singleOrNull() ?: return null
+            if (row.size != 2 || !measurement.matches(key.line.text) || key.line.text.none(Char::isLetter) ||
+                key.bounds.right - key.bounds.left > indent * .7f ||
+                body.bounds.right - body.bounds.left < indent ||
+                abs(next.bounds.left - body.bounds.left) > height ||
+                next.y - body.y > 4f * height) return null
+            labels.add(row)
+        }
+        // Allow a row of short codes only among multiple numerical scales.
+        if (numericScales * 3 < scales.size * 2) return null
+        if (labels.isNotEmpty()) {
+            if (labels.size < 3 || labels.zipWithNext().any { (a, b) ->
+                    b.baseline - a.baseline < 3f * height ||
+                        abs(a.first().bounds.left - b.first().bounds.left) > height ||
+                        abs(a.last().bounds.left - b.last().bounds.left) > height
+                }) return null
+        } else if (scales.size < 3 || scales.zipWithNext().any { (a, b) -> b - a < 3f * height }) return null
+
+        // A legend can share a page with two staggered columns of prose. The
+        // text outside multi-cell rows must keep its original relative order.
+        val singles = bands.mapNotNull { it.singleOrNull() }
+        val singleSet = singles.toHashSet()
+        if (source.filter { it in singleSet } != singles) return null
+
+        // Do not infer the reading direction of mixed-script or vertical material.
+        if (bands.any { band -> band.any { f -> f.line.text.any { it.isLetter() && it.code > 0x024f } } }) return null
+        return bands.map { row -> OrderedOcrBlock(OcrTextBlock(row.map(Fragment::line))) }
     }
 
     private fun rowBands(fragments: List<Fragment>, tolerance: Float): List<List<Fragment>> {
