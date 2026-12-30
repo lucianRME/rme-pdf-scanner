@@ -14,9 +14,10 @@ class ReceiptReplayTest {
         ReceiptParser.parse("DATA 23. 11.2026 ORA 14: 36")!!.draft().normalized(ReceiptRules())!![ReceiptField.DATE])
 
     @Test fun spacingNeverRepairsAmbiguousAmounts() {
-        for (row in listOf("48, 4", "48, 4O", "48,EUR40", "48 , EUR 40", "4 8,40", "48, 40 56", "48, 40\nTOTAL 48,41")) {
+        for (row in listOf("48, 4", "48, 4O", "48,EUR40", "... 48,EUR40", "... 48 , EUR 40", "48 , EUR 40", "4 8,40", "48, 40 56", "48, 40\nTOTAL 48,41")) {
             assertNull(total("TOTAL $row"))
         }
+        assertEquals("48.40", total("TOTAL ... RON 48, 40"))
         val text = "TOTAL FẰRĂ TVA 40,00\nTOTAL 48, 40 RON"
         val extraction = ReceiptParser.parse(text)!!
         assertEquals("48, 40", extraction.fields.getValue(ReceiptField.TOTAL).candidates.single().raw)

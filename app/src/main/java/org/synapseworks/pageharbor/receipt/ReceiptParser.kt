@@ -107,14 +107,15 @@ internal object ReceiptParser {
                 pattern.find(labelled)?.let { field to it }
             } ?: continue
             val tail = labelled.substring(label.range.last + 1)
-            // Stripping currency must never turn e.g. 48,EUR40 into a spaced decimal.
             val printed = currencyPattern.replace(tail, " ").trim()
-            if (printed.contains(' ') && spacedDecimal.matches(printed) && !tail.contains(printed)) {
+            val amount = leader.replaceFirst(printed, "")
+            val rest = if (f == ReceiptField.TAX) taxRate.replaceFirst(amount, "") else amount
+            // Check the final decimal after removing leaders and tax rates. Removing
+            // currency must never turn e.g. "... 48,EUR40" into "48, 40".
+            if (' ' in rest && spacedDecimal.matches(rest) && !tail.contains(rest)) {
                 add(f, tail, row)
                 continue
             }
-            val amount = leader.replaceFirst(printed, "")
-            val rest = if (f == ReceiptField.TAX) taxRate.replaceFirst(amount, "") else amount
             if (rest.isEmpty() && f == ReceiptField.TAX && taxRate.matches(amount)) continue
             // A bare four-digit card reference may be the end of the account number.
             if (f == ReceiptField.TENDER && cardSuffix.matches(rest) &&
