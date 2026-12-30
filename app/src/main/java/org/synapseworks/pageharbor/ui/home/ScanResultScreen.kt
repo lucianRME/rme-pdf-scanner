@@ -1928,7 +1928,7 @@ private fun FilterSelector(
 }
 
 @Composable
-private fun SaveToLibraryDialog(
+internal fun SaveToLibraryDialog(
     initialTitle: String,
     isUpdate: Boolean,
     onDismiss: () -> Unit,

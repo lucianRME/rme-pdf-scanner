@@ -76,7 +76,7 @@
     <string name="home_recent_documents">Documente recente</string>
     <string name="home_import_action">Importă</string>
     <string name="home_library_empty_title">Nu ai documente salvate</string>
-    <string name="home_library_empty_message">Scanează sau importă un fișier, apoi alege „Salvează în RME”.</string>
+    <string name="home_library_empty_message">Scanează sau importă o pagină. Alege „Salvează în RME” ca să o găsești în Documente sau „Exportă PDF” pentru o copie separată.</string>
     <string name="home_view_scan_result">Reia documentul</string>
     <string name="library_search_label">Caută în documentele salvate</string>
     <string name="library_search_clear">Șterge căutarea</string>
@@ -113,4 +113,5 @@
     <string name="navigation_tools_short">Unelte</string>
     <string name="navigation_more_short">Altele</string>
     <string name="library_search_short">Caută</string>
+    <string name="capture_edit_original">Editează originalul</string>
 </resources>

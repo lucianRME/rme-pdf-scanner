@@ -76,7 +76,7 @@
     <string name="home_recent_documents">Recent documents</string>
     <string name="home_import_action">Import</string>
     <string name="home_library_empty_title">No saved documents</string>
-    <string name="home_library_empty_message">Scan or import, then choose Save to RME.</string>
+    <string name="home_library_empty_message">Scan or import a page. Save to RME keeps it in Documents. Export PDF creates a separate copy.</string>
     <string name="home_view_scan_result">Resume document</string>
     <string name="library_search_label">Search saved documents</string>
     <string name="library_search_clear">Clear search</string>
@@ -108,4 +108,5 @@
     <string name="navigation_tools_short">Tools</string>
     <string name="navigation_more_short">More</string>
     <string name="library_search_short">Search documents</string>
+    <string name="capture_edit_original">Edit original</string>
 </resources>

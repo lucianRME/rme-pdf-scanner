@@ -100,7 +100,7 @@ class LibraryUiTest {
         }
         composeTestRule.onNodeWithText("No saved documents").assertIsDisplayed()
         composeTestRule.onNodeWithText("Search saved documents").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Scan or import, then choose Save to RME.").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Scan or import a page. Save to RME keeps it in Documents. Export PDF creates a separate copy.").assertDoesNotExist()
         composeTestRule.onNodeWithTag("library-docked-scan-action").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Scan").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithText("Import").assertIsDisplayed()

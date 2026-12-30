@@ -49,6 +49,7 @@ import org.synapseworks.pageharbor.image.DocumentFilter
 
 @Composable
 internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:()->Unit,onUse:()->Unit,
+    onSaveOriginal: ((String) -> Unit)? = null,
     onKeepOriginal: () -> Unit, onCardCopy: (String) -> Unit, backendOverride:((File,(Boolean)->Unit)->Unit)?=null) {
     val s=model.state?:return
     val context=LocalContext.current
@@ -83,6 +84,21 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
         if (s.phase == CapturePhase.REVIEW) {
             val selected = index.coerceIn(0, s.pages.lastIndex.coerceAtLeast(0))
             val document = s.mode == CaptureMode.DOCUMENT
+            val direct = document && s.pages.size == 1 && onSaveOriginal != null
+            var naming by remember(s.owner) { mutableStateOf(false) }
+            if (direct && naming) {
+                SaveToLibraryDialog(
+                    initialTitle = "",
+                    isUpdate = false,
+                    onDismiss = { naming = false },
+                    onSave = { title ->
+                        if (naming) {
+                            naming = false
+                            onSaveOriginal?.invoke(title)
+                        }
+                    },
+                )
+            }
             PageReviewLayout(
                 preview = {
                     if (s.mode == CaptureMode.BOOK) {
@@ -128,22 +144,6 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
                                     Icon(Icons.AutoMirrored.Filled.NavigateNext, stringResource(PrivacyR.string.continuous_next))
                                 }
                             }
-                            RmeTextButton(
-                                onClick = { showGrid = true },
-                                modifier = Modifier.fillMaxWidth().testTag("capture-open-grid"),
-                            ) { Text(stringResource(PrivacyR.string.capture_page_grid)) }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                RmeSecondaryButton(
-                                    onClick = { if (model.move(selected, -1)) index = selected - 1 },
-                                    enabled = selected > 0,
-                                    modifier = Modifier.weight(1f).testTag("capture-move-earlier"),
-                                ) { Text(stringResource(PrivacyR.string.continuous_move_earlier), textAlign = TextAlign.Center) }
-                                RmeSecondaryButton(
-                                    onClick = { if (model.move(selected, 1)) index = selected + 1 },
-                                    enabled = selected < s.pages.lastIndex,
-                                    modifier = Modifier.weight(1f).testTag("capture-move-later"),
-                                ) { Text(stringResource(PrivacyR.string.continuous_move_later), textAlign = TextAlign.Center) }
-                            }
                         }
                     }
                 },
@@ -153,20 +153,57 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
                         CaptureMode.BATCH -> PrivacyR.string.continuous_use
                         CaptureMode.BOOK -> PrivacyR.string.camera_review_split
                     }
-                    RmePrimaryButton(
-                        onClick = onUse, enabled = s.pages.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth().testTag("capture-use"),
-                    ) { Text(stringResource(label), textAlign = TextAlign.Center) }
-                    if (document) {
+                    if (direct) {
+                        RmePrimaryButton(
+                            onClick = { naming = true },
+                            modifier = Modifier.fillMaxWidth().testTag("capture-save"),
+                        ) { Text(stringResource(PrivacyR.string.library_save_action), textAlign = TextAlign.Center) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RmeSecondaryButton(onClick = onUse, modifier = Modifier.weight(1f).testTag("capture-use")) {
+                                Text(stringResource(label), textAlign = TextAlign.Center)
+                            }
+                            RmeSecondaryButton(onClick = onKeepOriginal, modifier = Modifier.weight(1f).testTag("capture-keep")) {
+                                Text(stringResource(PrivacyR.string.capture_edit_original), textAlign = TextAlign.Center)
+                            }
+                        }
+                    } else {
+                        RmePrimaryButton(
+                            onClick = onUse, enabled = s.pages.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth().testTag("capture-use"),
+                        ) { Text(stringResource(label), textAlign = TextAlign.Center) }
+                    }
+                    if (document && !direct) {
                         RmeSecondaryButton(
                             onClick = onKeepOriginal, enabled = s.pages.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth().testTag("capture-keep"),
                         ) { Text(stringResource(PrivacyR.string.import_crop_keep), textAlign = TextAlign.Center) }
                     } else if (!s.singlePage) {
-                        RmeSecondaryButton(
-                            onClick = { model.retake(); model.resume() },
-                            modifier = Modifier.fillMaxWidth().testTag("capture-more"),
-                        ) { Text(stringResource(PrivacyR.string.continuous_more), textAlign = TextAlign.Center) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RmeSecondaryButton(
+                                onClick = { model.retake(); model.resume() },
+                                modifier = Modifier.weight(1f).testTag("capture-more"),
+                            ) { Text(stringResource(PrivacyR.string.continuous_more), textAlign = TextAlign.Center) }
+                            if (s.pages.size > 1) {
+                                RmeSecondaryButton(
+                                    onClick = { showGrid = true },
+                                    modifier = Modifier.weight(1f).testTag("capture-open-grid"),
+                                ) { Text(stringResource(PrivacyR.string.capture_page_grid), textAlign = TextAlign.Center) }
+                            }
+                        }
+                    }
+                    if (s.pages.size > 1) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RmeSecondaryButton(
+                                onClick = { if (model.move(selected, -1)) index = selected - 1 },
+                                enabled = selected > 0,
+                                modifier = Modifier.weight(1f).testTag("capture-move-earlier"),
+                            ) { Text(stringResource(PrivacyR.string.continuous_move_earlier), textAlign = TextAlign.Center) }
+                            RmeSecondaryButton(
+                                onClick = { if (model.move(selected, 1)) index = selected + 1 },
+                                enabled = selected < s.pages.lastIndex,
+                                modifier = Modifier.weight(1f).testTag("capture-move-later"),
+                            ) { Text(stringResource(PrivacyR.string.continuous_move_later), textAlign = TextAlign.Center) }
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RmeTextButton(onClick = onCancel, modifier = Modifier.weight(1f).testTag("capture-cancel")) {

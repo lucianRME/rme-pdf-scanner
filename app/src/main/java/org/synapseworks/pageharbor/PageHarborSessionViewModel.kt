@@ -425,6 +425,12 @@ class PageHarborSessionViewModel internal constructor(
         return token
     }
 
+    internal fun isNewContinuousRequest(token: DocumentAcquisitionToken?): Boolean =
+        activeAcquisition?.let {
+            it.kind == DocumentAcquisitionKind.CONTINUOUS && it.token == token &&
+                it.mode == DocumentAcquisitionMode.REPLACE && it.stillTargetsCurrentDocument()
+        } == true
+
     internal fun cancelContinuousRequest(token:DocumentAcquisitionToken) {
         if(activeAcquisition?.let{it.kind==DocumentAcquisitionKind.CONTINUOUS&&it.token==token}!=true)return
         acquisitionCoordinator.cancel(token,documentSession);activeAcquisition=null;historyPins()

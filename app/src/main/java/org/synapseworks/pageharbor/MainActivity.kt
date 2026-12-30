@@ -1003,6 +1003,9 @@ class MainActivity : FragmentActivity() {
                 org.synapseworks.pageharbor.ui.home.ContinuousCaptureScreen(continuousCapture,
                     onCancel = ::cancelContinuousCapture, onUse = { useContinuousPages() },
                     onKeepOriginal = { useContinuousPages(keepOriginal = true) },
+                    onSaveOriginal = if (session.isNewContinuousRequest(continuousCapture.request)) {
+                        { title -> useContinuousPages(keepOriginal = true, saveTitle = title) }
+                    } else null,
                     onCardCopy=::openCardCopyFromCamera,backendOverride=continuousBackendForTest)
             } else {
                 LaunchedEffect(portabilityUiState) {
@@ -2564,10 +2567,12 @@ class MainActivity : FragmentActivity() {
         continuousCapture.request?.let(session::cancelContinuousRequest)
         continuousCapture.cancel()
     }
-    internal fun useContinuousPages(keepOriginal: Boolean = false) {
+    internal fun useContinuousPages(keepOriginal: Boolean = false, saveTitle: String? = null) {
         if(continuousUseJob?.isActive==true)return
         val capture=continuousCapture.state?:return
         val token=continuousCapture.request?:return
+        if (saveTitle != null && (!keepOriginal || saveTitle.isBlank() || capture.mode != CaptureMode.DOCUMENT ||
+                capture.pages.size != 1 || !session.isNewContinuousRequest(token))) return
         continuousUseOwner=capture.owner
         continuousUseJob=lifecycleScope.launch {
             try {
@@ -2582,7 +2587,12 @@ class MainActivity : FragmentActivity() {
                     android.widget.Toast.makeText(this@MainActivity,R.string.continuous_stale,android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     cancelOcrOperation()
-                    if (capture.singlePage && !(keepOriginal && capture.mode == CaptureMode.DOCUMENT)) {
+                    // Only the original just transferred by this exact new-document request
+                    // can enter the normal library save. No suspend point before taking its lease.
+                    if (saveTitle != null && session.documentSession.libraryDocument == null &&
+                        session.documentPages.size == 1) {
+                        saveCurrentDocumentToLibrary(saveTitle)
+                    } else if (capture.singlePage && !(keepOriginal && capture.mode == CaptureMode.DOCUMENT)) {
                         openCapturedPageReviewWhenReady(capture.mode)
                     }
                 }

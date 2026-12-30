@@ -108,12 +108,38 @@ class ContinuousCaptureActivityTest {
         compose.waitUntil(30_000){owner().documentPages.size==1}
     }
 
+    @Test fun originalSaveRequiresConfirmationAndPreservesTheCapturedBytes() {
+        compose.runOnIdle {
+            owner().clearScan()
+            owner().screen = org.synapseworks.pageharbor.ui.PageHarborScreen.Home
+        }
+        compose.onNodeWithContentDescription("Scan").performClick()
+        capture(1)
+        val captured = model().state!!.pages.single().file
+        val expected = captured.readBytes()
+        click("capture-save")
+        compose.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
+        assertTrue(owner().documentPages.isEmpty())
+        assertArrayEquals(expected, captured.readBytes())
+        click("capture-save")
+        val title = "Synthetic " + UUID.randomUUID()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(title)
+        compose.onNode(hasText("Save to RME") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(30_000) { owner().documentSession.libraryDocument?.title == title }
+        val page = owner().documentPages.single()
+        assertEquals(DocumentFilter.ORIGINAL, page.filter)
+        val uri = android.net.Uri.parse(page.source.reference)
+        assertArrayEquals(expected, app.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
+        compose.onNodeWithTag("capture-save").assertDoesNotExist()
+    }
+
     @Test fun keepOriginalSkipsCornerReviewAndPreservesBothPages() {
         val existing = owner().documentPages.single()
         openDocumentFromPreview()
         capture(1)
         val captured = model().state!!.pages.single().file
         val expected = captured.readBytes()
+        compose.onNodeWithTag("capture-save").assertDoesNotExist()
         compose.onNodeWithTag("capture-previous").assertDoesNotExist()
         compose.onNodeWithTag("capture-next").assertDoesNotExist()
         compose.onNodeWithTag("capture-use").assertIsDisplayed()

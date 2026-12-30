@@ -947,6 +947,17 @@ private fun HomeEmptyState() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        if (!compact) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ) {
+                Icon(Icons.Default.Description, contentDescription = null,
+                    modifier = Modifier.padding(16.dp).size(36.dp))
+            }
+            Spacer(Modifier.size(PageHarborSpacing.medium))
+        }
         Text(
             modifier = Modifier.semantics { heading() },
             text = stringResource(PrivacyR.string.home_library_empty_title),
@@ -957,7 +968,7 @@ private fun HomeEmptyState() {
             Text(
                 modifier = Modifier
                     .padding(top = PageHarborSpacing.small)
-                    .widthIn(max = PageHarborLayout.homeContentMaxWidth),
+                    .widthIn(max = 320.dp),
                 text = stringResource(PrivacyR.string.home_library_empty_message),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
