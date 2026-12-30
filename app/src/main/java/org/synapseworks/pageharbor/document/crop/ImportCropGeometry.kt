@@ -95,13 +95,14 @@ internal object ImportCropDetector {
     }
 
     private fun outline(
-        component: IntArray, width: Int, height: Int, strict: Boolean, light: ByteArray, inkLevel: Int,
+        component: Region, width: Int, height: Int, strict: Boolean, light: ByteArray, inkLevel: Int,
     ): PageCrop? {
         val left = IntArray(height) { width }
         val right = IntArray(height) { -1 }
         val top = IntArray(width) { height }
         val bottom = IntArray(width) { -1 }
-        for (index in component) {
+        for (i in component.start until component.start + component.size) {
+            val index = component.queue[i]
             val y = index / width
             val x = index % width
             left[y] = minOf(left[y], x)
@@ -201,6 +202,8 @@ internal object ImportCropDetector {
         return histogram.indexOfFirst { count -> seen += count; seen > target }.coerceAtLeast(0)
     }
 
+    private class Region(val queue: IntArray, val start: Int, val size: Int)
+
     private fun largestRegion(
         light: ByteArray,
         width: Int,
@@ -208,7 +211,7 @@ internal object ImportCropDetector {
         threshold: Int,
         checkActive: () -> Unit,
         bridge: Boolean,
-    ): IntArray? {
+    ): Region? {
         val bright = BooleanArray(light.size) { (light[it].toInt() and 255) >= threshold }
         if (bridge) {
             val maxGap = maxOf(2, height / 80)
@@ -225,7 +228,10 @@ internal object ImportCropDetector {
             }
         }
         val queue = IntArray(light.size)
-        var largest: IntArray? = null
+        // Every bright pixel enters the queue once. Keep disjoint regions in
+        // traversal order so the largest one needs no additional pixel copy.
+        var tail = 0
+        var largest: Region? = null
         var runnerUp = 0
         // Dark print is absent from the flood fill. Require at least 75% bright
         // coverage of the minimum page, then check its actual outline after fitting.
@@ -233,8 +239,8 @@ internal object ImportCropDetector {
         for (start in bright.indices) {
             if (start % 8192 == 0) checkActive()
             if (!bright[start]) continue
-            var head = 0
-            var tail = 0
+            val first = tail
+            var head = first
             fun add(index: Int) {
                 if (bright[index]) {
                     bright[index] = false
@@ -243,7 +249,7 @@ internal object ImportCropDetector {
             }
             add(start)
             while (head < tail) {
-                if (head % 8192 == 0) checkActive()
+                if ((head - first) % 8192 == 0) checkActive()
                 val index = queue[head++]
                 val x = index % width
                 if (x > 0) add(index - 1)
@@ -252,11 +258,12 @@ internal object ImportCropDetector {
                 if (index < light.size - width) add(index + width)
             }
             val previous = largest?.size ?: 0
-            if (tail >= minimumArea && tail > previous) {
+            val size = tail - first
+            if (size >= minimumArea && size > previous) {
                 runnerUp = maxOf(previous, runnerUp)
-                largest = queue.copyOf(tail)
+                largest = Region(queue, first, size)
             } else {
-                runnerUp = maxOf(tail, runnerUp)
+                runnerUp = maxOf(size, runnerUp)
             }
         }
         // A dark gutter can divide a spread into two plausible pages. Do not select

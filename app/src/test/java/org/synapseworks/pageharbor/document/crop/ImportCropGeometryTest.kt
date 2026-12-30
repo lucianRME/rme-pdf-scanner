@@ -187,6 +187,15 @@ class ImportCropGeometryTest {
         assertNull(ImportCropDetector.detect(w, h, pixels))
     }
 
+    @Test fun disconnectedSpecksBeforeAndAfterThePageStayOutOfItsOutline() {
+        val pixels = scene(paper)
+        val expected = requireNotNull(ImportCropDetector.detect(width, height, pixels))
+        for (y in listOf(4, 9, height - 10, height - 5)) {
+            for (x in 5 until width - 5 step 3) pixels[y * width + x] = -1
+        }
+        assertEquals(expected, ImportCropDetector.detect(width, height, pixels))
+    }
+
     private fun scene(page: PageCrop, weakContrast: Boolean = false): IntArray =
         IntArray(width * height) { index ->
             val px = (index % width).toFloat() / (width - 1)
