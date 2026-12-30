@@ -1,0 +1,77 @@
+package org.synapseworks.pageharbor.receipt
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.synapseworks.pageharbor.ocr.*
+
+class PayableEvidenceTest {
+    private fun total(text: String, layout: OcrPageLayout? = null): String? {
+        val result = checkNotNull(ReceiptParser.parse(text, layout))
+        assertEquals(text, result.source)
+        assertEquals(result.fields, ReceiptParser.reparse(result, ReceiptRules()).fields)
+        return result.draft().normalized(ReceiptRules())!![ReceiptField.TOTAL]
+    }
+
+    @Test fun independentRetailAndInvoiceLayouts() {
+        val examples = listOf(
+            "QUAY FOODS\nSUBTOTAL 11.88\nCoupons 1.00\nT O T A L .... €10.88\nCASH 20.00\nCHANGE 9.12" to "10.88",
+            "Market\nTVA 9% 1,20\nT O T A L DE PLATĂ 14, 53 LEI\nREST 0,47" to "14.53",
+            "DINER\nTotal VAT 2.71\nT0TAL EUR 33.25\nVisa 33.25" to "33.25",
+            "Farmacie\nTOTAL FĂRĂ TVA 35,10\nT0TAL TVA 3,16\nDE PLATĂ 38,26 RON" to "38.26",
+            "Fuel\nTax 23% 10.00\nGRAND TOTAL 1,230. 00 EUR" to "1230.00",
+            "Bon fiscal\nREDUCERE -2,10\nT0TAL: RON 1.200,50" to "1200.50",
+            "INVOICE\nPrevious balance 9.10\nBALANCE DUE €17.20" to "17.20",
+            "FACTURA\nT O T A L DE PLATA: 1.229, 91 LEI" to "1229.91",
+            "TOTAL TTC 12,30" to "12.30", "GESAMT 1.234,88 EUR" to "1234.88", "TOTALE € 7,99" to "7.99",
+        )
+        examples.forEachIndexed { id, (source, expected) -> assertEquals("case $id", expected, total(source)) }
+    }
+
+    @Test fun partialWordSegmentationDoesNotLoseTotalsOrTaxPrecedence() {
+        for (alias in listOf("TOTAL", "T0TAL")) for (mask in 0..15) {
+            val label = buildString {
+                alias.forEachIndexed { index, c ->
+                    append(c)
+                    if ((mask and (1 shl index)) != 0) append(' ')
+                }
+            }
+            assertEquals("6.15", total("SUB $label 5.00\n$label VAT 1.15\n$label 6.15"))
+            assertNull(total("$label 6.15\nTOTAL 6.16"))
+        }
+        assertNull(total("T O TAL6.15"))
+        assertNull(total("T O TAL 6.1S"))
+        assertNull(total("T O TAK 6.15"))
+    }
+
+    @Test fun alternateLabelsCannotBypassConflicts() {
+        for (alias in listOf("T0TAL", "T O T A L", "BALANCE DUE", "GESAMT", "TOTALE", "TOTAL TTC")) {
+            assertNull(total("TOTAL 9.90\n$alias 8.00"))
+            assertNull(total("$alias 8.00\nAMOUNT DUE 9.90"))
+            assertEquals("9.90", total("TOTAL 9.90\n$alias 9,90"))
+        }
+    }
+
+    @Test fun neverGuessFinancialEvidence() {
+        val labels = listOf("SUB T O T A L", "T0TAL VAT", "TOTAL TVA", "TOTAL EXCL VAT", "Cash tendered",
+            "Card payment", "CHANGE", "TOTAL DISCOUNT", "REFUND", "PREVIOUS BALANCE DUE",
+            "LOYALTY SAVINGS", "TOTAL SAVINGS", "TOTALE IVA", "GESAMT NETTO", "T0TAL ITEMS")
+        for (label in labels) assertNull(total("$label 9.50"))
+        for (tail in listOf("1,2O", "1O.20", "12,3", "12, 3", "1.200,EUR20", "1, 200.00",
+                "4 8.30", "9.50 8.00", "12.30 23%", "12.30%", "8.00\nTOTAL 9.00", "\n9.00",
+                "EUR 12.30 USD", "12.30 EUR 1.20", "9,99 discount", "2, 0 1")) {
+            assertNull(total("T0TAL $tail"))
+        }
+    }
+
+    @Test fun positionedLabelRequiresAlignedEvidence() {
+        fun read(y: Float, extra: Boolean): String? {
+            val lines = mutableListOf(OcrTextLine("T O T A L", OcrTextBounds(5f,100f,175f,140f)),
+                OcrTextLine("23,91", OcrTextBounds(500f,y,650f,y+40)))
+            if (extra) lines += OcrTextLine("11,90", OcrTextBounds(300f,y,410f,y+40))
+            return total(lines.joinToString("\n") { it.text }, OcrPageLayout(700,300,lines=lines))
+        }
+        assertEquals("23.91", read(110f,false))
+        assertNull(read(110f,true))
+        assertNull(read(145f,false))
+    }
+}

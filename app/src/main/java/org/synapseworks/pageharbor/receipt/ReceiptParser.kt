@@ -19,16 +19,19 @@ internal data class ReceiptExtraction(val source: String, val rows: List<Receipt
 }
 
 internal object ReceiptParser {
+    // Only the whole label token may contain an OCR zero or spaced capitals.
+    // Reuse it in tax and net labels so they keep precedence over payable totals.
+    private const val TOTAL_TOKEN = """t[ \t]*[o0][ \t]*t[ \t]*a[ \t]*l"""
     // Match compound labels before TOTAL. A tax summary is not the amount paid.
     private val moneyLabels = listOf(
-        ReceiptField.SUBTOTAL to """sub[\s-]*total|total\s+(?:f[aă]r[aă]\s+tva|excl\.?\s+vat)""",
-        ReceiptField.TAX to """(?:total\s+)?(?:tax|vat|tva)(?:\s+total)?""",
+        ReceiptField.SUBTOTAL to """sub[\s-]*$TOTAL_TOKEN|$TOTAL_TOKEN\s+(?:f[aă]r[aă]\s+tva|excl\.?\s+vat)""",
+        ReceiptField.TAX to """(?:$TOTAL_TOKEN\s+)?(?:tax|vat|tva)(?:\s+$TOTAL_TOKEN)?""",
         ReceiptField.CHANGE to """change(?:\s+due)?|rest(?:\s+de\s+dat)?""",
         ReceiptField.DISCOUNT to "discount|reducere|reduceri",
         ReceiptField.REFUND to "refund|retur|rambursare",
         ReceiptField.TENDER to """cash(?:\s+tendered)?|tender(?:ed)?|paid|numerar|plat[ăa]\s+card""",
         ReceiptField.TENDER to """card(?:\s+bancar)?|(?:credit|debit)\s+card|visa\s+debit|contactless""",
-        ReceiptField.TOTAL to """grand\s+total|total(?:\s+(?:due|inc\.?\s+vat|cu\s+tva|de\s+plat[ăa]))?|amount\s+(?:due|payable)|(?:sum[ăa]\s+)?de\s+plat[ăa]""",
+        ReceiptField.TOTAL to """grand\s+$TOTAL_TOKEN|balance\s+due|gesamt|totale|$TOTAL_TOKEN(?:\s+(?:due|ttc|inc\.?\s+vat|cu\s+tva|de\s+plat[ăa]))?|amount\s+(?:due|payable)|(?:sum[ăa]\s+)?de\s+plat[ăa]""",
     ).map { (field, label) -> field to Regex("^(?:$label)\\b\\s*:?\\s*", RegexOption.IGNORE_CASE) }
     private val merchantLabel = Regex("^(merchant|store|comerciant|magazin)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
     // Fold accents on known label tokens only. Never transliterate the evidence or monetary digits.
@@ -42,7 +45,7 @@ internal object ReceiptParser {
     private val datePattern = Regex("""(?<![0-9])(?:[0-9]{4} *- *[0-9]{2} *- *[0-9]{2}|[0-9]{1,2} *([./-]) *[0-9]{1,2} *\1 *[0-9]{4})(?![0-9])""")
     private val dateLabel = Regex("""^(?:(?:transaction\s+)?date|data(?:\s+tranzac[tț]iei)?)\b\s*:?\s*(?=[0-9])""", RegexOption.IGNORE_CASE)
     private val timeSuffix = Regex("""(?:ora\s*:?\s*)?[0-9]{1,2} *: *[0-9]{2}(?: *: *[0-9]{2})?""", RegexOption.IGNORE_CASE)
-    private val spacedDecimal = Regex("""[+-]?[0-9]+ *[.,] *[0-9]{2}""")
+    private val spacedDecimal = Regex("""[+-]?(?:[0-9]+ *[.,]|[0-9]{1,3}(?:,[0-9]{3})+ *\.|[0-9]{1,3}(?:\.[0-9]{3})+ *,) *[0-9]{2}""")
     private fun suggestion(field: ReceiptField, raw: String): String = when {
         field == ReceiptField.DATE -> raw.replace(" ", "")
         field.monetary && spacedDecimal.matches(raw) -> raw.replace(" ", "")
@@ -107,6 +110,12 @@ internal object ReceiptParser {
                 pattern.find(labelled)?.let { field to it }
             } ?: continue
             val tail = labelled.substring(label.range.last + 1)
+            // A payable must be one monetary expression. Neither a tax percentage
+            // nor competing currencies identify which amount the customer owes.
+            if (f == ReceiptField.TOTAL && ('%' in tail || currencyPattern.findAll(tail).drop(1).any())) {
+                add(f, tail, row)
+                continue
+            }
             val printed = currencyPattern.replace(tail, " ").trim()
             val amount = leader.replaceFirst(printed, "")
             val rest = if (f == ReceiptField.TAX) taxRate.replaceFirst(amount, "") else amount
