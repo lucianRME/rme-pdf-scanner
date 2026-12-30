@@ -136,6 +136,29 @@ class ImportCropGeometryTest {
         }
     }
 
+    @Test fun neverProposesOnlyOneHalfOfAnOpenBook() {
+        val spread = IntArray(width * height) { i ->
+            val x = i % width
+            val y = i / width
+            val print = y % 12 < 2 && (x in 32..106 || x in 135..206)
+            if (x in 20..220 && y in 90..230 && x !in 118..121 && !print) -1 else 0xff303030.toInt()
+        }
+        val crop = ImportCropDetector.detect(width, height, spread)
+        assertTrue(crop == null || crop.corners[0].x < .1f && crop.corners[1].x > .90f)
+    }
+
+    @Test fun aStraightMiddleCannotJustifyCuttingOffCurvedEnds() {
+        val bent = IntArray(width * height) { i ->
+            val x = i % width
+            val y = i / width
+            val shift = ((abs(y - 160) - 80).coerceAtLeast(0) / 3)
+            if (y in 25..295 && x in 32+shift..190+shift &&
+                !(y%14<2 && x in 42+shift..184+shift)) -1 else 0xff303030.toInt()
+        }
+        val crop = ImportCropDetector.detect(width, height, bent)
+        assertTrue(crop == null || crop.corners[1].x * (width-1) >= 205)
+    }
+
     private fun scene(page: PageCrop, weakContrast: Boolean = false): IntArray =
         IntArray(width * height) { index ->
             val px = (index % width).toFloat() / (width - 1)

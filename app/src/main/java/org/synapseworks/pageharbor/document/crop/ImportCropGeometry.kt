@@ -107,6 +107,21 @@ internal object ImportCropDetector {
         val bottomEdge = fit(bottom, xRange, height) ?: return null
         val leftEdge = fit(left, yRange, width) ?: return null
         val rightEdge = fit(right, yRange, width) ?: return null
+        // A straight fit through the middle can cut across curved ends. Reject a
+        // sustained outward deviation of the paper, allowing for isolated noise.
+        fun extendsPast(edge: IntArray, line: Line, depth: Int, direction: Int): Boolean {
+            val tolerance = maxOf(2f, depth * .012f)
+            var run = 0
+            for (i in edge.indices) {
+                val outside = direction * (edge[i] - line.at(i.toFloat())) > tolerance
+                run = if (outside) run + 1 else 0
+                if (run >= maxOf(3, edge.size / 50)) return true
+            }
+            return false
+        }
+        if (extendsPast(left, leftEdge, width, -1) || extendsPast(right, rightEdge, width, 1) ||
+            extendsPast(top, topEdge, height, -1) || extendsPast(bottom, bottomEdge, height, 1)) return null
+
         fun corner(vertical: Line, horizontal: Line): CropPoint {
             val x = (vertical.offset + vertical.slope * horizontal.offset) / (1 - vertical.slope * horizontal.slope)
             return CropPoint(x / (width - 1), horizontal.at(x) / (height - 1))
@@ -202,6 +217,7 @@ internal object ImportCropDetector {
         }
         val queue = IntArray(light.size)
         var largest: IntArray? = null
+        var runnerUp = 0
         // Dark print is absent from the flood fill. Require at least 75% bright
         // coverage of the minimum page, then check its actual outline after fitting.
         val minimumArea = if (bridge) width * height * 9 / 100 else width * height * 3 / 16
@@ -226,9 +242,17 @@ internal object ImportCropDetector {
                 if (index >= width) add(index - width)
                 if (index < light.size - width) add(index + width)
             }
-            if (tail >= minimumArea && tail > (largest?.size ?: 0)) largest = queue.copyOf(tail)
+            val previous = largest?.size ?: 0
+            if (tail >= minimumArea && tail > previous) {
+                runnerUp = maxOf(previous, runnerUp)
+                largest = queue.copyOf(tail)
+            } else {
+                runnerUp = maxOf(tail, runnerUp)
+            }
         }
-        return largest
+        // A dark gutter can divide a spread into two plausible pages. Do not select
+        // just one. The second pass may still reconnect a page split by printed rules.
+        return largest?.takeIf { runnerUp * 2 < it.size }
     }
 
     private fun supportedMiddle(first: IntArray, last: IntArray, depth: Int, strict: Boolean): IntRange? {
