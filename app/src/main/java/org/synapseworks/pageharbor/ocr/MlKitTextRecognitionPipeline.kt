@@ -12,7 +12,6 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognizer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
-import org.synapseworks.pageharbor.document.session.DEFAULT_DOCUMENT_INPUT_LIMITS
 import org.synapseworks.pageharbor.document.session.imageConstraintViolation
 
 internal sealed interface MlKitPageRecognitionResult {
@@ -31,13 +30,72 @@ internal object MlKitTextRecognitionPipeline {
         recognizer: TextRecognizer,
         page: OcrPage,
         recoverTableCells: Boolean,
+        ensureActive: () -> Unit = {},
     ): MlKitPageRecognitionResult {
-        val bitmap = decodeBoundedBitmap(page) ?: return MlKitPageRecognitionResult.ImageUnreadable
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val bitmap = decodeBoundedBitmap(page, bounds) ?: return MlKitPageRecognitionResult.ImageUnreadable
         return try {
-            recognizeBitmap(recognizer, bitmap, page.rotationDegrees, recoverTableCells)
+            val original = recognizeBitmap(recognizer, bitmap, page.rotationDegrees, recoverTableCells)
+            // Exclude non-Latin scripts and callers requesting raw cells (including redaction).
+            if (!recoverTableCells || page.rotationDegrees != 0 ||
+                original !is MlKitPageRecognitionResult.Success || original.layout.lines.size > 2
+            ) return original
+            val checkActive = {
+                if (Thread.currentThread().isInterrupted) throw CancellationException()
+                ensureActive()
+            }
+            checkActive()
+            val runtime = Runtime.getRuntime()
+            val available = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()
+            if (bounds.outMimeType != "image/jpeg") return original
+            val target = AdaptiveOcr.target(bounds.outWidth, bounds.outHeight, page.imageMetadata.sourceByteCount)
+                ?: return original
+            if (!AdaptiveOcr.canRetry(runtime.maxMemory(), available, target.first.toLong() * target.second)) return original
+            try {
+                val missing = AdaptiveOcr.hasMissingInk(original.layout) { y, row ->
+                    checkActive()
+                    bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+                }
+                if (!missing) return original
+                // The first task has relinquished its pixels. Keep only the recognized
+                // geometry and release the page before allocating the detailed retry.
+                bitmap.recycle()
+                val detailed = decodeStrips(page, bounds, target, checkActive) ?: return original
+                val alternate = try {
+                    readCleaned(recognizer, detailed, checkActive)
+                } finally {
+                    detailed.recycle()
+                }
+                checkActive()
+                if (alternate is MlKitPageRecognitionResult.Success &&
+                    AdaptiveOcr.accept(original.layout, alternate.layout, alternate.text)
+                ) alternate else original
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: OutOfMemoryError) {
+                original
+            } catch (_: Exception) {
+                original
+            }
         } finally {
-            bitmap.recycle()
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
+    }
+
+    /** Owns the detailed decode exclusively. The source stream and borrowed bitmaps stay untouched. */
+    private fun readCleaned(
+        recognizer: TextRecognizer,
+        bitmap: Bitmap,
+        ensureActive: () -> Unit,
+    ): MlKitPageRecognitionResult {
+        val width = bitmap.width
+        cleanPrivateOcrRows(
+            width, bitmap.height,
+            readRow = { y, row -> bitmap.getPixels(row, 0, width, 0, y, width, 1) },
+            writeRow = { y, row -> bitmap.setPixels(row, 0, width, 0, y, width, 1) },
+            ensureActive = ensureActive,
+        )
+        return recognizeBitmap(recognizer, bitmap, 0, recoverTableCells = false)
     }
 
     /** The caller owns the bounded input until the synchronous recognition completes. */
@@ -51,9 +109,7 @@ internal object MlKitTextRecognitionPipeline {
             return MlKitPageRecognitionResult.ImageUnreadable
         }
         return try {
-            val result = Tasks.await(
-                recognizer.process(InputImage.fromBitmap(bitmap, rotationDegrees)),
-            )
+            val result = readText(recognizer, bitmap, rotationDegrees)
             val swapsDimensions = rotationDegrees == 90 || rotationDegrees == 270
             val layoutBlocks = result.textBlocks.map { block ->
                 OcrTextBlock(
@@ -89,8 +145,30 @@ internal object MlKitTextRecognitionPipeline {
                 text = resolved.canonicalText,
                 layout = resolved.layout,
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             MlKitPageRecognitionResult.RecognitionFailed
+        }
+    }
+
+    // ML Kit borrows the bitmap until its task finishes. An interrupted wait must not
+    // cause the owner's finally block to recycle an in-flight bitmap.
+    private fun readText(recognizer: TextRecognizer, bitmap: Bitmap, rotation: Int): Text {
+        if (Thread.currentThread().isInterrupted) throw CancellationException()
+        val task = recognizer.process(InputImage.fromBitmap(bitmap, rotation))
+        try {
+            return Tasks.await(task)
+        } catch (e: InterruptedException) {
+            while (!task.isComplete) {
+                try {
+                    Tasks.await(task)
+                } catch (_: Exception) {
+                    // A second interruption or a failed task still leaves cancellation authoritative.
+                }
+            }
+            Thread.currentThread().interrupt()
+            throw CancellationException().apply { initCause(e) }
         }
     }
 
@@ -109,7 +187,7 @@ internal object MlKitTextRecognitionPipeline {
             val crop = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             try {
                 Canvas(crop).drawBitmap(bitmap, source, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
-                val result = Tasks.await(recognizer.process(InputImage.fromBitmap(crop, 0)))
+                val result = readText(recognizer, crop, 0)
                 val line = result.textBlocks.singleOrNull()?.lines?.singleOrNull() ?: return null
                 val scaleX = source.width().toFloat() / width
                 val scaleY = source.height().toFloat() / height
@@ -155,7 +233,14 @@ internal object MlKitTextRecognitionPipeline {
 
     /** Reduce one strip at a time. Recognize the whole assembled page exactly once. */
     @Suppress("DEPRECATION")
-    private fun decodeStrips(page: OcrPage, bounds: BitmapFactory.Options, target: Pair<Int, Int>): Bitmap? {
+    private fun decodeStrips(
+        page: OcrPage,
+        bounds: BitmapFactory.Options,
+        target: Pair<Int, Int>,
+        ensureActive: () -> Unit = {},
+    ): Bitmap? {
+        val stripWidth = AdaptiveOcr.stripWidth(bounds.outWidth, target) ?: return null
+        val stripHeight = OcrBitmapDecodePolicy.STRIP_HEIGHT
         var owned: Bitmap? = null
         return try {
             page.openJpegStream().use { source ->
@@ -169,15 +254,22 @@ internal object MlKitTextRecognitionPipeline {
                     val canvas = Canvas(bitmap)
                     try {
                         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-                        for (top in 0 until height step OcrBitmapDecodePolicy.STRIP_HEIGHT) {
-                            if (Thread.currentThread().isInterrupted) throw CancellationException()
-                            val bottom = minOf(top + OcrBitmapDecodePolicy.STRIP_HEIGHT, height)
-                            val strip = decoder.decodeRegion(Rect(0, top, width, bottom), null) ?: return null
-                            try {
-                                val dest = Rect(0, top * bitmap.height / height, bitmap.width, bottom * bitmap.height / height)
-                                canvas.drawBitmap(strip, null, dest, paint)
-                            } finally {
-                                strip.recycle()
+                        for (top in 0 until height step stripHeight) {
+                            val bottom = minOf(top + stripHeight, height)
+                            for (left in 0 until width step stripWidth) {
+                                ensureActive()
+                                if (Thread.currentThread().isInterrupted) throw CancellationException()
+                                val right = minOf(left + stripWidth, width)
+                                val strip = decoder.decodeRegion(Rect(left, top, right, bottom), null) ?: return null
+                                try {
+                                    val dest = Rect(
+                                        left * bitmap.width / width, top * bitmap.height / height,
+                                        right * bitmap.width / width, bottom * bitmap.height / height,
+                                    )
+                                    canvas.drawBitmap(strip, null, dest, paint)
+                                } finally {
+                                    strip.recycle()
+                                }
                             }
                         }
                     } finally {
@@ -202,11 +294,10 @@ internal object MlKitTextRecognitionPipeline {
     }
 
     /** Two-pass bounded decode shared by every script; source streams are always closed. */
-    private fun decodeBoundedBitmap(page: OcrPage): Bitmap? {
+    private fun decodeBoundedBitmap(page: OcrPage, bounds: BitmapFactory.Options): Bitmap? {
         if (org.synapseworks.pageharbor.document.session.DEFAULT_DOCUMENT_SOURCE_LIMITS.imageConstraintViolation(page.imageMetadata) != null) {
             return null
         }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         try {
             page.openJpegStream().use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)

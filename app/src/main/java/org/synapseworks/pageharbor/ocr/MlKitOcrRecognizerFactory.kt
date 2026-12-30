@@ -7,6 +7,8 @@ import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 internal object MlKitTextRecognizerClients {
     fun create(script: OcrScript): TextRecognizer = when (script) {
@@ -46,9 +48,18 @@ private class MlKitOcrScriptRecognizer(
 ) : OcrScriptRecognizer {
     override suspend fun recognize(
         request: OcrPageRecognitionRequest,
-    ): OcrPageRecognitionOutcome = when (
-        val result = MlKitTextRecognitionPipeline.recognize(recognizer, request.source, recoverTableCells = script == OcrScript.LATIN)
-    ) {
+    ): OcrPageRecognitionOutcome = currentCoroutineContext().let { context ->
+        val result = MlKitTextRecognitionPipeline.recognize(
+            recognizer, request.source, recoverTableCells = script == OcrScript.LATIN,
+            ensureActive = { context.ensureActive() },
+        )
+        outcome(request, result)
+    }
+
+    private fun outcome(
+        request: OcrPageRecognitionRequest,
+        result: MlKitPageRecognitionResult,
+    ): OcrPageRecognitionOutcome = when (result) {
         MlKitPageRecognitionResult.ImageUnreadable -> OcrPageRecognitionOutcome.Failure(
             descriptor = request.descriptor,
             reason = OcrFailureReason.IMAGE_UNREADABLE,

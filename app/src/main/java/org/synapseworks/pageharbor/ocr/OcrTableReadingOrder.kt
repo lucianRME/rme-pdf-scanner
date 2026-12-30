@@ -54,7 +54,10 @@ internal object OcrTableReadingOrder {
                 index += table.rows.size
             }
         }
-        if (tables.isEmpty()) return if (abs(angleDegrees) <= 3f) labelledRows(fragments, bands, height) else null
+        if (tables.isEmpty()) {
+            return amountRows(fragments, height)
+                ?: if (abs(angleDegrees) <= 3f) labelledRows(fragments, bands, height) else null
+        }
 
         val tableMembers = tables.flatMap(Table::members).toHashSet()
         val plainRegions = fragments.filterNot { it in tableMembers }.groupBy { fragment ->
@@ -67,6 +70,53 @@ internal object OcrTableReadingOrder {
             }
             addAll(proseBlocks(plainRegions[tables.size].orEmpty(), height))
         }
+    }
+
+    private val amount = Regex("""[+−-]?(?:[0-9]{1,10}[.,]|[0-9]{1,3}(?:[.][0-9]{3},|,[0-9]{3}[.]))[0-9]{2}""")
+
+    // Loose receipt layouts can exceed the normal grid's row spacing. Infer the
+    // tilt independently from the label column. Require one aligned decimal per
+    // label, a consistent pitch and a common gutter across the entire body.
+    private fun amountRows(source: List<Fragment>, height: Float): List<OrderedOcrBlock>? {
+        val (amounts, rest) = source.partition { it.line.text.length <= 18 && amount.matches(it.line.text) }
+        if (amounts.size < 4 || rest.size < amounts.size) return null
+        val labels = rest.takeLast(amounts.size)
+        val headings = rest.dropLast(amounts.size)
+        if (source.take(headings.size) != headings) return null
+        for (label in labels) {
+            val text = label.line.text
+            if (text.length > 40 || text.none(Char::isLetter) || text.any(Char::isDigit)) return null
+            if (text.any { it.isLetter() && Character.UnicodeScript.of(it.code) != Character.UnicodeScript.LATIN }) {
+                return null
+            }
+        }
+
+        fun Fragment.centreY() = (bounds.top + bounds.bottom) / 2
+        val span = labels.last().centreY() - labels.first().centreY()
+        val pitch = span / (labels.size - 1)
+        if (pitch < height * 3f) return null
+        val slope = (labels.first().bounds.left - labels.last().bounds.left) / span
+        if (abs(slope) > .08f) return null
+        fun Fragment.baselineY() = centreY() - slope * (bounds.left + bounds.right) / 2
+        fun aligned(cells: List<Fragment>, edge: (OcrTextBounds) -> Float): Boolean {
+            val x = cells.map { edge(it.bounds) + slope * it.centreY() }
+            return x.max() - x.min() <= height
+        }
+        if (!aligned(labels, OcrTextBounds::left) ||
+            !(aligned(amounts, OcrTextBounds::left) || aligned(amounts, OcrTextBounds::right)) ||
+            labels.maxOf { it.bounds.right } + height > amounts.minOf { it.bounds.left } ||
+            headings.any { it.baselineY() >= labels.first().baselineY() - height }
+        ) return null
+        val rows = labels.mapIndexed { i, label ->
+            val value = amounts[i]
+            if (abs(label.baselineY() - value.baselineY()) > height * .65f) return null
+            if (i > 0 && abs(label.baselineY() - labels[i - 1].baselineY() - pitch) > pitch * .25f) return null
+            listOf(label, value)
+        }
+        val table = Table(labels.last().baselineY(), rows)
+        return headings.groupBy { it.block }.values.map { group ->
+            OrderedOcrBlock(OcrTextBlock(group.map(Fragment::line)))
+        } + table.asBlock(null, slope)
     }
 
     private val measurement = Regex(
