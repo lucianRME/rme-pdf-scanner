@@ -1,6 +1,7 @@
 package org.synapseworks.pageharbor.receipt
 
 import org.synapseworks.pageharbor.ocr.*
+import java.text.Normalizer
 import kotlin.math.abs
 
 internal data class ReceiptRow(val indices: List<Int>, val text: String, val bounds: OcrTextBounds? = null) {
@@ -30,9 +31,23 @@ internal object ReceiptParser {
         ReceiptField.TOTAL to """grand\s+total|total(?:\s+(?:due|inc\.?\s+vat|cu\s+tva|de\s+plat[ăa]))?|amount\s+(?:due|payable)|(?:sum[ăa]\s+)?de\s+plat[ăa]""",
     ).map { (field, label) -> field to Regex("^(?:$label)\\b\\s*:?\\s*", RegexOption.IGNORE_CASE) }
     private val merchantLabel = Regex("^(merchant|store|comerciant|magazin)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
-    private val datePattern = Regex("(?<![0-9])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}([./-])[0-9]{1,2}\\1[0-9]{4})(?![0-9])")
-    private val dateLabel = Regex("^(?:(?:transaction\\s+)?date|data(?:\\s+tranzac[tț]iei)?)\\b\\s*:?\\s*(?=[0-9])", RegexOption.IGNORE_CASE)
-    private val timeSuffix = Regex("(?:ora\\s*:?\\s*)?[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?", RegexOption.IGNORE_CASE)
+    // Fold accents on known label tokens only. Never transliterate the evidence or monetary digits.
+    private val labelWord = Regex("""[\p{L}\p{M}]+""")
+    private val marks = Regex("""\p{M}+""")
+    private val taxWords = setOf("VAT", "TVA", "FARA")
+    private fun taxLabels(line: String) = labelWord.replace(line) { token ->
+        val folded = marks.replace(Normalizer.normalize(token.value, Normalizer.Form.NFD), "")
+        if (folded.uppercase() in taxWords) folded else token.value
+    }
+    private val datePattern = Regex("""(?<![0-9])(?:[0-9]{4} *- *[0-9]{2} *- *[0-9]{2}|[0-9]{1,2} *([./-]) *[0-9]{1,2} *\1 *[0-9]{4})(?![0-9])""")
+    private val dateLabel = Regex("""^(?:(?:transaction\s+)?date|data(?:\s+tranzac[tț]iei)?)\b\s*:?\s*(?=[0-9])""", RegexOption.IGNORE_CASE)
+    private val timeSuffix = Regex("""(?:ora\s*:?\s*)?[0-9]{1,2} *: *[0-9]{2}(?: *: *[0-9]{2})?""", RegexOption.IGNORE_CASE)
+    private val spacedDecimal = Regex("""[+-]?[0-9]+ *[.,] *[0-9]{2}""")
+    private fun suggestion(field: ReceiptField, raw: String): String = when {
+        field == ReceiptField.DATE -> raw.replace(" ", "")
+        field.monetary && spacedDecimal.matches(raw) -> raw.replace(" ", "")
+        else -> raw
+    }
     private val currencyPattern = Regex("(?<![\\p{L}])(?:EUR|USD|GBP|CAD|AUD|RON|LEI|CHF|US\\$|CA\\$|AU\\$)(?![\\p{L}])|[€£$]", RegexOption.IGNORE_CASE)
     private val leader = Regex("^\\.{2,}\\s*")
     private val taxRate = Regex("^@?\\s*[0-9]{1,2}(?:[.,][0-9]{1,2})?\\s*%\\s*:?\\s*")
@@ -74,7 +89,7 @@ internal object ReceiptParser {
         fun add(f: ReceiptField, raw: String, row: ReceiptRow) {
             val list = candidates.getValue(f)
             if(list.size >= 16) { overflow += f; return }
-            list += ReceiptCandidate(raw, ReceiptValues.normalize(f,raw,rules), listOf(row))
+            list += ReceiptCandidate(raw, ReceiptValues.normalize(f,suggestion(f, raw),rules), listOf(row))
         }
         var labelledMerchant = false
         for(row in rows) {
@@ -87,10 +102,17 @@ internal object ReceiptParser {
                 for (m in datePattern.findAll(s)) add(ReceiptField.DATE, m.value, row)
             }
             for(m in currencyPattern.findAll(s)) add(ReceiptField.CURRENCY,m.value,row)
+            val labelled = taxLabels(s)
             val (f, label) = moneyLabels.firstNotNullOfOrNull { (field, pattern) ->
-                pattern.find(s)?.let { field to it }
+                pattern.find(labelled)?.let { field to it }
             } ?: continue
-            val printed = currencyPattern.replace(s.substring(label.range.last + 1), " ").trim()
+            val tail = labelled.substring(label.range.last + 1)
+            // Stripping currency must never turn e.g. 48,EUR40 into a spaced decimal.
+            val printed = currencyPattern.replace(tail, " ").trim()
+            if (printed.contains(' ') && spacedDecimal.matches(printed) && !tail.contains(printed)) {
+                add(f, tail, row)
+                continue
+            }
             val amount = leader.replaceFirst(printed, "")
             val rest = if (f == ReceiptField.TAX) taxRate.replaceFirst(amount, "") else amount
             if (rest.isEmpty() && f == ReceiptField.TAX && taxRate.matches(amount)) continue
@@ -119,7 +141,7 @@ internal object ReceiptParser {
         val fields = candidates.mapValues { (f,list) ->
             val normalized = list.map { it.normalized }.distinct()
             val good = f !in overflow && normalized.size == 1 && normalized[0] != null
-            ReceiptSuggestion(if(good) { if(f==ReceiptField.CURRENCY) normalized[0] else list.first().raw } else null, list,
+            ReceiptSuggestion(if(good) { if(f==ReceiptField.CURRENCY) normalized[0] else suggestion(f, list.first().raw) } else null, list,
                 when { f in overflow -> "Too many candidates — review source"; list.isEmpty() -> "Missing — enter if known"
                     !good -> "Uncertain or conflicting — review source"
                     f==ReceiptField.MERCHANT && !labelledMerchant -> "Header suggestion — verify merchant"
