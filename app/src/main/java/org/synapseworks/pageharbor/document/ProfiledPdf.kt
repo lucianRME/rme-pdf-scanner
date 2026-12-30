@@ -46,6 +46,7 @@ internal suspend fun smallerScanPdf(
         input.use { stream -> PDDocument.load(stream, memory).use { pdf ->
             if (pdf.isEncrypted || pdf.numberOfPages != pageCount || pdf.documentCatalog.acroForm != null ||
                 pdf.signatureDictionaries.isNotEmpty()) return null
+            val images = PdfJpegResources(pdf) { job.ensureActive() }
             var replaced = false
             for ((index, page) in pdf.pages.withIndex()) {
                 job.ensureActive()
@@ -53,7 +54,8 @@ internal suspend fun smallerScanPdf(
                 val name = resources.xObjectNames.singleOrNull() ?: return null
                 val image = resources.getXObject(name) as? PDImageXObject ?: return null
                 // Replacing a mask, color transform or non-JPEG image would change its meaning.
-                if (image.cosObject.getDictionaryObject(COSName.FILTER) != COSName.DCT_DECODE ||
+                val directJpeg = image.cosObject.getDictionaryObject(COSName.FILTER) == COSName.DCT_DECODE
+                if ((!directJpeg && !image.hasPackedPdfJpeg()) ||
                     image.cosObject.getDictionaryObject(COSName.COLORSPACE) !in setOf(COSName.DEVICERGB, COSName.DEVICEGRAY) ||
                     listOf(COSName.MASK, COSName.SMASK, COSName.DECODE, COSName.DECODE_PARMS).any { image.cosObject.containsKey(it) }
                 ) return null
@@ -61,7 +63,7 @@ internal suspend fun smallerScanPdf(
                 val open = if (source != null) {
                     { context.contentResolver.openInputStream(source.source.toAndroidUri()) }
                 } else {
-                    { image.cosObject.createRawInputStream() }
+                    { image.openPdfJpeg() }
                 }
                 // PDF image placement ignores JPEG EXIF; decline ambiguous direct-scanner input.
                 if (source == null && readOrientation(open) != androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL) return null
@@ -78,7 +80,8 @@ internal suspend fun smallerScanPdf(
                 // Keep the existing visual exactly as embedded when re-encoding cannot help.
                 val originalLength = image.cosObject.length
                 if (originalLength > 0 && scratch.length() >= originalLength) continue
-                resources.put(name, scratch.inputStream().use { JPEGFactory.createFromStream(pdf, it) })
+                val encoded = scratch.inputStream().use { JPEGFactory.createFromStream(pdf, it) }
+                resources.put(name, images.select(encoded))
                 replaced = true
             }
             if (!replaced) return null

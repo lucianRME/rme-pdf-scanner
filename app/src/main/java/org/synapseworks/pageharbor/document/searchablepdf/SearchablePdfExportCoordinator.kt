@@ -192,6 +192,7 @@ class LocalSearchablePdfExportCoordinator(
                         },
                         outputFile = temporaryFile,
                         standardInvisibleGlyphs = true,
+                        packJpegResources = true,
                     ),
                 )
             ) {

@@ -63,6 +63,7 @@ suspend fun recomposeNormalPdf(
                         )
                     },
                     outputFile = outputFile,
+                    packJpegResources = true,
                 ),
             )
         ) {

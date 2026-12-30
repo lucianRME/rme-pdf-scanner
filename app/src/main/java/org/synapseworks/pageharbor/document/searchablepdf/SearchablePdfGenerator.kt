@@ -19,6 +19,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.synapseworks.pageharbor.document.PageExportFailureException
 import org.synapseworks.pageharbor.document.PageExportResult
+import org.synapseworks.pageharbor.document.PdfJpegResources
 import org.synapseworks.pageharbor.ocr.OcrPageResult
 
 /** Creates a local PDF with scanned JPEG pages and an optional invisible OCR text layer. */
@@ -52,6 +53,8 @@ data class SearchablePdfRequest(
     val standardInvisibleGlyphs: Boolean = false,
     /** Share-Safe verifies a closed PDF structure that excludes marked content and structure trees. */
     val includeReadingTags: Boolean = true,
+    /** Explicit opt-in. Share-Safe and redaction attest exact raw DCT streams. */
+    val packJpegResources: Boolean = false,
 )
 
 sealed interface SearchablePdfGenerationResult {
@@ -122,12 +125,17 @@ class PdfBoxSearchablePdfGenerator(context: Context) : SearchablePdfGenerator {
                     ) {
                         SearchablePdfReadingTags()
                     } else null
+                    val job = coroutineContext
+                    val images = if (request.packJpegResources) {
+                        PdfJpegResources(document) { job.ensureActive() }
+                    } else null
                     request.pages.forEach { page ->
                         try {
                             coroutineContext.ensureActive()
-                            val image = page.openJpegStream().use { input ->
+                            val jpeg = page.openJpegStream().use { input ->
                                 JPEGFactory.createFromStream(document, input)
                             }
+                            val image = images?.select(jpeg) ?: jpeg
                             val pageSize = page.paperSize ?: PdfPageSize(
                                 widthPoints = image.width.toFloat(),
                                 heightPoints = image.height.toFloat(),
