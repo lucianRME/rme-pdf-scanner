@@ -440,7 +440,7 @@ fun LibraryHomeScreen(
                                     Icon(Icons.Default.UploadFile, contentDescription = null)
                                     Spacer(Modifier.size(PageHarborSpacing.small))
                                 }
-                                Text(stringResource(R.string.home_import_action))
+                                Text(stringResource(PrivacyR.string.home_import_action))
                             }
                         }
                         scanAction()
@@ -757,10 +757,11 @@ private fun LibraryNavigationBar(
     ) {
         LibraryDestination.entries.forEach { destination ->
             val label = stringResource(destination.labelResource)
-            val displayLabel = if (compactLabels && destination == LibraryDestination.Documents) {
-                stringResource(R.string.navigation_documents_short)
-            } else {
-                label
+            val displayLabel = if (!compactLabels) label else when (destination) {
+                LibraryDestination.Home -> label
+                LibraryDestination.Documents -> stringResource(R.string.navigation_documents_short)
+                LibraryDestination.Tools -> stringResource(PrivacyR.string.navigation_tools_short)
+                LibraryDestination.More -> stringResource(PrivacyR.string.navigation_more_short)
             }
             NavigationBarItem(
                 modifier = if (displayLabel != label) {
@@ -864,12 +865,14 @@ private fun HomeDestination(
             horizontalArrangement = Arrangement.spacedBy(PageHarborSpacing.large),
             verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.large),
         ) {
-            item(key = "home-search", span = { GridItemSpan(maxLineSpan) }) {
-                LibrarySearchField(
-                    modifier = Modifier.fillMaxWidth(),
-                    query = uiState.query,
-                    onQueryChange = onQueryChange,
-                )
+            if (displayedDocuments.isNotEmpty() || uiState.query.isNotEmpty()) {
+                item(key = "home-search", span = { GridItemSpan(maxLineSpan) }) {
+                    LibrarySearchField(
+                        modifier = Modifier.fillMaxWidth(),
+                        query = uiState.query,
+                        onQueryChange = onQueryChange,
+                    )
+                }
             }
             if (reminderCount > 0) item(key = "home-reminders", span = { GridItemSpan(maxLineSpan) }) {
                 HomeReminders(reminderCount)
@@ -901,7 +904,7 @@ private fun HomeDestination(
                 item(key = "home-section-heading", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         modifier = Modifier.semantics { heading() },
-                        text = stringResource(R.string.home_recent_documents),
+                        text = stringResource(PrivacyR.string.home_recent_documents),
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }
@@ -925,7 +928,7 @@ private fun HomeDestination(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onViewAllDocuments,
                     ) {
-                        Text(stringResource(R.string.home_view_all_documents))
+                        Text(stringResource(PrivacyR.string.home_view_all_documents))
                     }
                 }
             }
@@ -946,7 +949,7 @@ private fun HomeEmptyState() {
     ) {
         Text(
             modifier = Modifier.semantics { heading() },
-            text = stringResource(R.string.home_library_empty_title),
+            text = stringResource(PrivacyR.string.home_library_empty_title),
             style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center,
         )
@@ -955,7 +958,7 @@ private fun HomeEmptyState() {
                 modifier = Modifier
                     .padding(top = PageHarborSpacing.small)
                     .widthIn(max = PageHarborLayout.homeContentMaxWidth),
-                text = stringResource(R.string.home_library_empty_message),
+                text = stringResource(PrivacyR.string.home_library_empty_message),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -1377,7 +1380,7 @@ private fun ToolDocumentPickerSheet(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = stringResource(R.string.tool_picker_search),
-                    clearContentDescription = stringResource(R.string.library_search_clear),
+                    clearContentDescription = stringResource(PrivacyR.string.library_search_clear),
                 )
             }
             when {
@@ -1472,7 +1475,7 @@ private fun ToolDocumentPickerSheet(
                                 supportingContent = {
                                     Text(
                                         pluralStringResource(
-                                            R.plurals.library_page_count,
+                                            PrivacyR.plurals.library_page_count,
                                             document.pageCount,
                                             document.pageCount,
                                         ),
@@ -2239,8 +2242,11 @@ private fun LibrarySearchField(
         modifier = modifier,
         value = query,
         onValueChange = onQueryChange,
-        placeholder = stringResource(R.string.library_search_label),
-        clearContentDescription = stringResource(R.string.library_search_clear),
+        placeholder = stringResource(
+            if (LocalDensity.current.fontScale >= 1.5f) PrivacyR.string.library_search_short
+            else PrivacyR.string.library_search_label,
+        ),
+        clearContentDescription = stringResource(PrivacyR.string.library_search_clear),
     )
 }
 
@@ -2303,7 +2309,7 @@ private fun ActiveWorkStatus(
             )
         }
         hasActiveSession -> RmeSecondaryButton(onClick = onViewScanResult) {
-            Text(stringResource(R.string.home_view_scan_result))
+            Text(stringResource(PrivacyR.string.home_view_scan_result))
         }
     }
 }
@@ -2773,18 +2779,24 @@ private fun DocumentDetails(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(PageHarborSpacing.extraSmall),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-        ) {
+        val separateTitle = LocalDensity.current.fontScale >= 1.5f
+        val title: @Composable (Modifier) -> Unit = { titleModifier ->
             Text(
-                modifier = Modifier.weight(1f),
+                modifier = titleModifier,
                 text = document.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = primaryContentColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (separateTitle) title(Modifier.fillMaxWidth())
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (!separateTitle) title(Modifier.weight(1f))
             RmeIconButton(enabled = enabled, onClick = onToggleMerge) {
                 Icon(
                     imageVector = if (mergePosition == null) {
@@ -2822,9 +2834,9 @@ private fun DocumentDetails(
         Text(
             text = pluralStringResource(
                 when {
-                    document.documentDateEpochDay != null -> R.plurals.library_document_date_metadata
-                    document.importedAtMillis != null -> R.plurals.library_imported_metadata
-                    else -> R.plurals.library_document_metadata
+                    document.documentDateEpochDay != null -> PrivacyR.plurals.library_document_date_metadata
+                    document.importedAtMillis != null -> PrivacyR.plurals.library_imported_metadata
+                    else -> PrivacyR.plurals.library_document_metadata
                 },
                 document.pageCount,
                 document.pageCount,

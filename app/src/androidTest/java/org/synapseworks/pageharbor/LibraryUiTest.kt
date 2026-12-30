@@ -99,6 +99,7 @@ class LibraryUiTest {
             ) { PageHarborApp(onManualScan = { cameraOpened = true }) }
         }
         composeTestRule.onNodeWithText("No saved documents").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Search saved documents").assertDoesNotExist()
         composeTestRule.onNodeWithText("Scan or import, then choose Save to RME.").assertDoesNotExist()
         composeTestRule.onNodeWithTag("library-docked-scan-action").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Scan").assertIsDisplayed().performClick()

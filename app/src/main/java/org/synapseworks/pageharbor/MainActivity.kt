@@ -1001,7 +1001,8 @@ class MainActivity : FragmentActivity() {
                 org.synapseworks.pageharbor.ui.home.BookSplitScreen(bookSplit,onApply=::applyBookSplit)
             } else if(continuousCapture.state!=null) {
                 org.synapseworks.pageharbor.ui.home.ContinuousCaptureScreen(continuousCapture,
-                    onCancel=::cancelContinuousCapture,onUse=::useContinuousPages,
+                    onCancel = ::cancelContinuousCapture, onUse = { useContinuousPages() },
+                    onKeepOriginal = { useContinuousPages(keepOriginal = true) },
                     onCardCopy=::openCardCopyFromCamera,backendOverride=continuousBackendForTest)
             } else {
                 LaunchedEffect(portabilityUiState) {
@@ -2563,7 +2564,7 @@ class MainActivity : FragmentActivity() {
         continuousCapture.request?.let(session::cancelContinuousRequest)
         continuousCapture.cancel()
     }
-    internal fun useContinuousPages() {
+    internal fun useContinuousPages(keepOriginal: Boolean = false) {
         if(continuousUseJob?.isActive==true)return
         val capture=continuousCapture.state?:return
         val token=continuousCapture.request?:return
@@ -2581,7 +2582,9 @@ class MainActivity : FragmentActivity() {
                     android.widget.Toast.makeText(this@MainActivity,R.string.continuous_stale,android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     cancelOcrOperation()
-                    if (capture.singlePage) openCapturedPageReviewWhenReady(capture.mode)
+                    if (capture.singlePage && !(keepOriginal && capture.mode == CaptureMode.DOCUMENT)) {
+                        openCapturedPageReviewWhenReady(capture.mode)
+                    }
                 }
             } finally {if(continuousUseOwner==capture.owner){continuousUseJob=null;continuousUseOwner=null}}
         }

@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import android.content.ContentResolver
 import kotlinx.coroutines.ensureActive
 import org.synapseworks.pageharbor.image.ManualImageAdjustments
@@ -83,7 +84,7 @@ internal fun FilteredDocumentPreview(
             }
         },
     )
-    val description = stringResource(R.string.scan_preview_description, pageNumber, pageCount)
+    val description = stringResource(PrivacyR.string.scan_preview_description, pageNumber, pageCount)
     val dimensions = request.imageMetadata
     val readyBitmap=(previewState as?ManagedDocumentPreviewState.Ready)?.owner?.bitmap
     val aspectRatio = if(readyBitmap!=null)readyBitmap.width.toFloat()/readyBitmap.height else if ((dimensions.width ?: 0) > 0 && (dimensions.height ?: 0) > 0) {

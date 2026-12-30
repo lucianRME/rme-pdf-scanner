@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.cardcopy
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import android.Manifest
 import android.app.AppOpsManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,7 +92,7 @@ internal fun GuidedCardCapture(
     val slot = if (front) state.front else state.back
     val busy = slot is CardCopySideState.Acquiring || slot is CardCopySideState.Decoding
     val label = stringResource(when {
-        !allowed -> R.string.continuous_allow
+        !allowed -> PrivacyR.string.continuous_allow
         failed -> R.string.id_retry_camera
         front -> R.string.id_capture_front
         else -> R.string.id_capture_back

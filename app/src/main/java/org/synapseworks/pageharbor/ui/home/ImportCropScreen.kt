@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmeFilterChip
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeSecondaryButton
@@ -21,12 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,8 +55,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.synapseworks.pageharbor.R
 import org.synapseworks.pageharbor.document.booklayout.BookPreviewImage
 import org.synapseworks.pageharbor.document.crop.ImportCropViewModel
 import org.synapseworks.pageharbor.document.crop.PageCrop
@@ -84,36 +82,33 @@ internal fun ImportCropScreen(model: ImportCropViewModel, onApply: () -> Unit) {
     }
 
     Surface(modifier = Modifier.fillMaxSize().testTag("import-crop")) {
-        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-            Column(
-                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(R.string.import_crop_title), style = MaterialTheme.typography.headlineSmall)
+        PageReviewLayout(
+            preview = { imageSpace ->
+                Text(stringResource(PrivacyR.string.import_crop_title), style = MaterialTheme.typography.headlineSmall)
                 if (review.busy) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(
-                        stringResource(if (source == null) R.string.import_crop_finding else R.string.import_crop_preparing),
+                        stringResource(if (source == null) PrivacyR.string.import_crop_finding else PrivacyR.string.import_crop_preparing),
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
                 if (review.failed) {
-                    Text(stringResource(R.string.import_crop_failed), color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(PrivacyR.string.import_crop_failed), color = MaterialTheme.colorScheme.error)
                 }
                 if (source != null && !review.busy) {
                     val originalVisible = adjusting || showOriginal || review.preview == null
                     val image = if (originalVisible) source.original else requireNotNull(review.preview)
                     Text(
                         stringResource(when {
-                            adjusting -> R.string.import_crop_drag
-                            originalVisible -> R.string.import_crop_original
-                            else -> R.string.import_crop_proposal
+                            adjusting -> PrivacyR.string.import_crop_drag
+                            originalVisible -> PrivacyR.string.import_crop_original
+                            else -> PrivacyR.string.import_crop_proposal
                         }),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     CropImage(
                         image = image,
+                        maxImageHeight = (imageSpace - 44.dp).coerceIn(144.dp, 400.dp),
                         pageId = review.page.id.value,
                         filter = if (originalVisible) review.page.filter else review.filter,
                         adjustments = review.page.adjustments,
@@ -121,17 +116,9 @@ internal fun ImportCropScreen(model: ImportCropViewModel, onApply: () -> Unit) {
                         onMove = { index, dx, dy -> corners = corners.moveCorner(index, dx, dy) },
                     )
                     if (adjusting) {
-                        RmePrimaryButton(
-                            onClick = {
-                                model.updateCorners(corners)
-                                showOriginal = false
-                                adjusting = false
-                            },
-                            modifier = Modifier.fillMaxWidth().testTag("import-crop-preview-adjusted"),
-                        ) { Text(stringResource(R.string.import_crop_preview)) }
                         if (source.proposal != null) {
                             RmeTextButton(onClick = { corners = source.proposal }) {
-                                Text(stringResource(R.string.import_crop_auto))
+                                Text(stringResource(PrivacyR.string.import_crop_auto))
                             }
                         }
                     } else {
@@ -140,35 +127,55 @@ internal fun ImportCropScreen(model: ImportCropViewModel, onApply: () -> Unit) {
                                 onClick = { showOriginal = !showOriginal },
                                 modifier = Modifier.fillMaxWidth().testTag("import-crop-compare"),
                             ) {
-                                Text(stringResource(if (showOriginal) R.string.import_crop_show else R.string.import_crop_compare))
+                                Text(stringResource(if (showOriginal) PrivacyR.string.import_crop_show else PrivacyR.string.import_crop_compare))
                             }
                         }
-                        RmeSecondaryButton(
-                            onClick = { adjusting = true; corners = review.crop },
-                            modifier = Modifier.fillMaxWidth().testTag("import-crop-adjust"),
-                        ) { Text(stringResource(R.string.import_crop_adjust)) }
                         if (review.preview != null && review.page.filter == DocumentFilter.ORIGINAL) {
                             RmeFilterChip(
                                 selected = review.enhance,
                                 onClick = model::toggleEnhancement,
-                                label = { Text(stringResource(R.string.import_crop_enhance)) },
+                                label = { Text(stringResource(PrivacyR.string.import_crop_enhance)) },
                             )
                         }
                     }
                 }
-                if (!adjusting) {
+            },
+            actions = {
+                if (adjusting) {
+                    RmePrimaryButton(
+                        onClick = {
+                            model.updateCorners(corners)
+                            showOriginal = false
+                            adjusting = false
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("import-crop-preview-adjusted"),
+                    ) { Text(stringResource(PrivacyR.string.import_crop_preview)) }
+                } else if (review.preview != null && !showOriginal) {
                     RmePrimaryButton(
                         onClick = onApply,
-                        enabled = review.canApply && !showOriginal,
+                        enabled = review.canApply,
                         modifier = Modifier.fillMaxWidth().testTag("import-crop-use"),
-                    ) { Text(stringResource(R.string.import_crop_use)) }
+                    ) { Text(stringResource(PrivacyR.string.import_crop_use)) }
+                }
+                if (!adjusting && source != null && !review.busy) {
+                    val adjust = { adjusting = true; corners = review.crop }
+                    val modifier = Modifier.fillMaxWidth().testTag("import-crop-adjust")
+                    if (review.preview == null || showOriginal) {
+                        RmePrimaryButton(onClick = adjust, modifier = modifier) {
+                            Text(stringResource(PrivacyR.string.import_crop_adjust))
+                        }
+                    } else {
+                        RmeSecondaryButton(onClick = adjust, modifier = modifier) {
+                            Text(stringResource(PrivacyR.string.import_crop_adjust))
+                        }
+                    }
                 }
                 RmeTextButton(
                     onClick = model::close,
                     modifier = Modifier.fillMaxWidth().testTag("import-crop-keep"),
-                ) { Text(stringResource(R.string.import_crop_keep)) }
-            }
-        }
+                ) { Text(stringResource(PrivacyR.string.import_crop_keep)) }
+            },
+        )
     }
 }
 
@@ -181,6 +188,7 @@ internal fun CropImage(
     corners: PageCrop?,
     onMove: (Int, Float, Float) -> Unit,
     cornerTag: String = "import-crop",
+    maxImageHeight: Dp = 400.dp,
 ) {
     val aspect = requireNotNull(image.metadata.width).toFloat() / requireNotNull(image.metadata.height)
     BoxWithConstraints(
@@ -188,7 +196,7 @@ internal fun CropImage(
         contentAlignment = Alignment.Center,
     ) {
         val margin = if (corners == null) 0.dp else 24.dp
-        val width = minOf((maxWidth - margin * 2).coerceAtLeast(1.dp), 400.dp * aspect)
+        val width = minOf((maxWidth - margin * 2).coerceAtLeast(1.dp), (maxImageHeight - margin * 2) * aspect)
         val height = width / aspect
         val uri = Uri.fromFile(image.file)
         Box(Modifier.size(width + margin * 2, height + margin * 2)) {
@@ -222,17 +230,17 @@ internal fun CropImage(
                 val widthPx = with(LocalDensity.current) { width.toPx() }
                 val heightPx = with(LocalDensity.current) { height.toPx() }
                 val names = listOf(
-                    R.string.import_crop_top_left, R.string.import_crop_top_right,
-                    R.string.import_crop_bottom_right, R.string.import_crop_bottom_left,
+                    PrivacyR.string.import_crop_top_left, PrivacyR.string.import_crop_top_right,
+                    PrivacyR.string.import_crop_bottom_right, PrivacyR.string.import_crop_bottom_left,
                 )
-                val left = stringResource(R.string.import_crop_move_left)
-                val right = stringResource(R.string.import_crop_move_right)
-                val up = stringResource(R.string.import_crop_move_up)
-                val down = stringResource(R.string.import_crop_move_down)
+                val left = stringResource(PrivacyR.string.import_crop_move_left)
+                val right = stringResource(PrivacyR.string.import_crop_move_right)
+                val up = stringResource(PrivacyR.string.import_crop_move_up)
+                val down = stringResource(PrivacyR.string.import_crop_move_down)
                 corners.corners.forEachIndexed { index, point ->
                     val name = stringResource(names[index])
                     val position = stringResource(
-                        R.string.import_crop_position, (point.x * 100).roundToInt(), (point.y * 100).roundToInt(),
+                        PrivacyR.string.import_crop_position, (point.x * 100).roundToInt(), (point.y * 100).roundToInt(),
                     )
                     Box(
                         Modifier.offset(x = width * point.x, y = height * point.y)

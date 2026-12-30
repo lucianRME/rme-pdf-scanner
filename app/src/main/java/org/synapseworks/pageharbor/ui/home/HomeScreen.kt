@@ -279,7 +279,7 @@ private fun HomeScanStatus(
                 modifier = Modifier.padding(top = PageHarborSpacing.small),
                 onClick = onViewScanResult,
             ) {
-                Text(text = stringResource(R.string.home_view_scan_result))
+                Text(text = stringResource(PrivacyR.string.home_view_scan_result))
             }
         }
 

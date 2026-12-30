@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.ui.theme.RmePrimaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeSecondaryButton
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
@@ -40,7 +41,7 @@ internal fun CurvatureScreen(model:CurvatureViewModel,onApply:()->Unit) {
             if(s.work!=null)Text(stringResource(if(s.work==CurvatureWork.PREPARING)R.string.curve_preparing else R.string.curve_working,s.done,s.total),Modifier.testTag("curve-progress").semantics{liveRegion=LiveRegionMode.Polite})
             if(s.failed)Text(stringResource(R.string.curve_failed),Modifier.testTag("curve-error"),color=MaterialTheme.colorScheme.error)
             if (review != null && corners != null && s.preview != null) {
-                Text(stringResource(R.string.import_crop_drag))
+                Text(stringResource(PrivacyR.string.import_crop_drag))
                 CropImage(
                     image = s.preview.before,
                     pageId = review.page.id.value,
@@ -53,9 +54,9 @@ internal fun CurvatureScreen(model:CurvatureViewModel,onApply:()->Unit) {
                 RmePrimaryButton(
                     onClick = { model.updateCorners(requireNotNull(corners)); corners = null },
                     modifier = Modifier.fillMaxWidth().testTag("book-crop-preview-adjusted"),
-                ) { Text(stringResource(R.string.import_crop_preview)) }
+                ) { Text(stringResource(PrivacyR.string.import_crop_preview)) }
                 review.initial.perspective?.let { detected ->
-                    RmeTextButton(onClick = { corners = detected }) { Text(stringResource(R.string.import_crop_auto)) }
+                    RmeTextButton(onClick = { corners = detected }) { Text(stringResource(PrivacyR.string.import_crop_auto)) }
                 }
                 RmeTextButton(onClick = { corners = null }) { Text(stringResource(R.string.manual_cancel)) }
             } else if(review!=null){
@@ -73,7 +74,7 @@ internal fun CurvatureScreen(model:CurvatureViewModel,onApply:()->Unit) {
                         onClick = { corners = review.perspective ?: PageCrop.FULL },
                         enabled = s.preview != null && s.work == null && !s.failed,
                         modifier = Modifier.fillMaxWidth().testTag("book-crop-adjust"),
-                    ) { Text(stringResource(R.string.import_crop_adjust)) }
+                    ) { Text(stringResource(PrivacyR.string.import_crop_adjust)) }
                 }
                 s.preview?.let{p->
                     Text(stringResource(R.string.curve_before));CurvaturePreviewCard(p.before,review,"curve-before")

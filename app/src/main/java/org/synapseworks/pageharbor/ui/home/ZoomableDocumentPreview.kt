@@ -49,7 +49,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
-import org.synapseworks.pageharbor.R
 import org.synapseworks.pageharbor.ui.theme.PageHarborSpacing
 import org.synapseworks.pageharbor.ui.theme.rmeColors
 
@@ -194,17 +193,17 @@ internal fun ZoomableDocumentPreview(
             actions += CustomAccessibilityAction(label) { position.transform = next; true }
         }
     }
-    addMovement(stringResource(R.string.preview_zoom_in), moved(zoom = 2f))
-    addMovement(stringResource(R.string.preview_zoom_out), moved(zoom = .5f))
+    addMovement(stringResource(PrivacyR.string.preview_zoom_in), moved(zoom = 2f))
+    addMovement(stringResource(PrivacyR.string.preview_zoom_out), moved(zoom = .5f))
     if (transform.scale > 2f) {
-        addMovement(stringResource(R.string.preview_fit_page), DocumentPreviewTransform())
+        addMovement(stringResource(PrivacyR.string.preview_fit_page), DocumentPreviewTransform())
     }
-    addMovement(stringResource(R.string.preview_view_left), moved(dx = viewport.width / 2f))
-    addMovement(stringResource(R.string.preview_view_right), moved(dx = -viewport.width / 2f))
-    addMovement(stringResource(R.string.preview_view_up), moved(dy = viewport.height / 2f))
-    addMovement(stringResource(R.string.preview_view_down), moved(dy = -viewport.height / 2f))
+    addMovement(stringResource(PrivacyR.string.preview_view_left), moved(dx = viewport.width / 2f))
+    addMovement(stringResource(PrivacyR.string.preview_view_right), moved(dx = -viewport.width / 2f))
+    addMovement(stringResource(PrivacyR.string.preview_view_up), moved(dy = viewport.height / 2f))
+    addMovement(stringResource(PrivacyR.string.preview_view_down), moved(dy = -viewport.height / 2f))
     val accessibleName = if (exposeDescription) description else stringResource(PrivacyR.string.preview_zoom_control)
-    val zoomState = stringResource(R.string.preview_zoom_percent, (transform.scale * 100).roundToInt())
+    val zoomState = stringResource(PrivacyR.string.preview_zoom_percent, (transform.scale * 100).roundToInt())
     val previewModifier = modifier.semantics {
         contentDescription = accessibleName
         stateDescription = zoomState

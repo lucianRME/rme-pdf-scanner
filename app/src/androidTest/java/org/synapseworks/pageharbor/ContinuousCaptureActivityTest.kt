@@ -108,6 +108,24 @@ class ContinuousCaptureActivityTest {
         compose.waitUntil(30_000){owner().documentPages.size==1}
     }
 
+    @Test fun keepOriginalSkipsCornerReviewAndPreservesBothPages() {
+        val existing = owner().documentPages.single()
+        openDocumentFromPreview()
+        capture(1)
+        val captured = model().state!!.pages.single().file
+        val expected = captured.readBytes()
+        compose.onNodeWithTag("capture-previous").assertDoesNotExist()
+        compose.onNodeWithTag("capture-next").assertDoesNotExist()
+        compose.onNodeWithTag("capture-use").assertIsDisplayed()
+        click("capture-keep")
+        compose.waitUntil(30_000) { owner().documentPages.size == 2 }
+        compose.onNodeWithTag("document-add").assertIsDisplayed()
+        compose.onNodeWithTag("import-crop").assertDoesNotExist()
+        assertSame(existing, owner().documentPages.first())
+        assertArrayEquals(expected, captured.readBytes())
+        assertArrayEquals(bytes, source.readBytes())
+    }
+
     @Test fun documentRetakeCanReturnToReviewWithoutDiscardingThePhoto() {
         val original = owner().documentSession
         openDocumentFromPreview()
@@ -131,6 +149,7 @@ class ContinuousCaptureActivityTest {
         openDocumentFromPreview()
         click("capture-mode-book")
         capture(1)
+        compose.onNodeWithTag("capture-keep").assertDoesNotExist()
         val first = model().state!!.pages.single()
         var complete: ((Boolean) -> Unit)? = null
         compose.runOnIdle { compose.activity.continuousBackendForTest = { _, done -> complete = done } }
@@ -204,6 +223,7 @@ class ContinuousCaptureActivityTest {
         openDocumentFromPreview()
         click("capture-mode-book")
         capture(1)
+        compose.onNodeWithTag("capture-keep").assertDoesNotExist()
         assertSame(existing, owner().documentSession)
         assertEquals(CapturePhase.REVIEW, model().state!!.phase)
         click("capture-use")

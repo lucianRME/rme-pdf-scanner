@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor.ui.home
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,7 +17,7 @@ import org.synapseworks.pageharbor.document.history.*
     HistoryAction.APPEND->R.string.history_append;HistoryAction.BOOK_SPLIT->R.string.history_split;HistoryAction.CURVATURE->R.string.history_curvature
     HistoryAction.OBJECT_REMOVAL->R.string.removal_title
     HistoryAction.FINGER_REMOVAL->R.string.finger_removal_title
-    HistoryAction.CROP->R.string.import_crop_title
+    HistoryAction.CROP->PrivacyR.string.import_crop_title
     HistoryAction.COLLAGE->R.string.history_collage
     HistoryAction.ANNOTATE->R.string.annotation_title
     null->R.string.history_edit
