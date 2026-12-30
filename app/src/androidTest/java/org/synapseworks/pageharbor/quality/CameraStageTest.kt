@@ -73,16 +73,28 @@ class CameraStageTest {
                 try {
                     val done = CompletableDeferred<Long>()
                     val shutter = now()
+                    val invoked = AtomicLong()
+                    val started = AtomicLong()
                     ui.runOnIdle {
+                        invoked.set(now())
                         capture.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(),
                             ContextCompat.getMainExecutor(app), object : ImageCapture.OnImageSavedCallback {
+                                override fun onCaptureStarted() { started.set(now()) }
                                 override fun onImageSaved(output: ImageCapture.OutputFileResults) { done.complete(now()) }
                                 override fun onError(error: ImageCaptureException) { done.completeExceptionally(error) }
                             })
                     }
                     val acquired = runBlocking { withTimeout(30000) { done.await() } }
                     check(file.length() > 0)
-                    inst.sendStatus(0,Bundle().apply { putLong("scan_ms_jpeg_$n",acquired-shutter) })
+                    inst.sendStatus(0,Bundle().apply {
+                        putLong("scan_ms_jpeg_$n", acquired-shutter)
+                        putLong("dispatch_ms_$n", invoked.get()-shutter)
+                        putLong("request_save_ms_$n", acquired-invoked.get())
+                        if (started.get() > 0) {
+                            putLong("request_start_ms_$n", started.get()-invoked.get())
+                            putLong("start_save_ms_$n", acquired-started.get())
+                        }
+                    })
                 } finally { file.delete() }
             }
             inst.sendStatus(0,Bundle().apply {

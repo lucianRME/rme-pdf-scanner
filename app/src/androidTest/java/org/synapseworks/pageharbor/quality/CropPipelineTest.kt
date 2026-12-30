@@ -14,6 +14,29 @@ import org.synapseworks.pageharbor.document.session.*
 
 /** Only the two synthetic camera chart originals, staged privately on a disposable install. */
 class CropPipelineTest {
+    /** Opt in with only the synthetic 4-marker Samsung originals from the display study. */
+    @Test fun archivedDisplay() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("archive") == "yes")
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = inst.targetContext
+        check(app.packageName.endsWith(".phase2test"))
+        val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+        for (i in 0 until 40) {
+            val file = File(app.cacheDir,"study/marked-$i.jpg")
+            val bitmap = requireNotNull(BitmapFactory.decodeFile(file.path, options))
+            try {
+                val w = bitmap.width
+                val h = bitmap.height
+                val pixels = IntArray(w*h)
+                bitmap.getPixels(pixels,0,w,0,0,w,h)
+                val proposal = org.synapseworks.pageharbor.document.crop.ImportCropDetector.detect(w,h,pixels)
+                inst.sendStatus(0, Bundle().apply {
+                    putString("archive_$i", proposal?.corners?.joinToString(",") { "${it.x}:${it.y}" } ?: "none")
+                })
+            } finally { bitmap.recycle() }
+        }
+    }
+
     @Test fun compareOriginals() = runBlocking {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("charts") == "yes")
         val inst = InstrumentationRegistry.getInstrumentation()

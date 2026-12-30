@@ -20,14 +20,14 @@ import org.synapseworks.pageharbor.receipt.*
 class OpticalRecognitionTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private fun record(name: String, datum: String) = inst.sendStatus(0, Bundle().apply { putString("optics_$name", datum) })
-    private fun render(lines: List<String>, size: Float, filter: DocumentFilter, rotate: Boolean = false): ByteArray {
+    private fun render(lines: List<String>, size: Float, filter: DocumentFilter, rotate: Boolean = false, font: Typeface = Typeface.SANS_SERIF): ByteArray {
         val w = 1800
         val h = maxOf(500, 140 * lines.size)
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(image)
             canvas.drawColor(Color.WHITE)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; color = Color.BLACK; typeface = Typeface.SANS_SERIF }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; color = Color.BLACK; typeface = font }
             lines.forEachIndexed { i, text ->
                 val y = if (lines.size == 1) 290f else 105f + i * 140f
                 canvas.drawText(text.substringBefore('|'),80f,y,paint)
@@ -56,6 +56,28 @@ class OpticalRecognitionTest {
             row = next
         }
         return row.last()
+    }
+
+    @Test fun multilingualPrintStudy() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("optics") == "yes")
+        val lines = listOf("Fresh paper", "Știință și pâine", "Grüße für Öl", "École à Noël", "Città e caffè", "Niño y café")
+        val styles = listOf(Typeface.SANS_SERIF, Typeface.create("serif", Typeface.BOLD),
+            Typeface.create("sans-serif", Typeface.ITALIC), Typeface.SERIF)
+        for ((language, prefix) in lines.withIndex()) for ((index, pt) in listOf(6, 9, 14, 24).withIndex()) {
+            val line = "$prefix 23/11/2026 48,40"
+            for (filter in listOf(DocumentFilter.ORIGINAL, DocumentFilter.AUTO_ENHANCE, DocumentFilter.DOCUMENT_CLEANUP)) {
+                val bytes = render(listOf(line), pt * 200f / 72, filter, font = styles[index])
+                val actual = CardRecognition.recognizePrintedPage({ bytes.inputStream() })?.text.orEmpty()
+                    .trim().split(Regex("""\s+""")).joinToString(" ")
+                val vocabulary = (line + " " + actual).split(' ').distinct()
+                fun words(s: String) = s.split(' ').map { vocabulary.indexOf(it) + 65 }
+                val accents = prefix.filter { it.code > 127 }
+                val kept = accents.toSet().sumOf { c -> minOf(actual.count { it == c }, accents.count { it == c }) }
+                record("print_${language}_${pt}_$filter", listOf(errors(line, actual), line.length,
+                    errors(words(line).map { it.toChar() }.joinToString(""), words(actual).map { it.toChar() }.joinToString("")),
+                    words(line).size, listOf("23/11/2026","48,40").count { it in actual.split(' ') }, kept, accents.length).joinToString(","))
+            }
+        }
     }
 
     /** Same glyphs straight to the recognizer and through the app decoder. No OCR text logged. */

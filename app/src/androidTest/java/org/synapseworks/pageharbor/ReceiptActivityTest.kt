@@ -39,11 +39,43 @@ class ReceiptActivityTest {
     private fun image(){val monitor=object:Instrumentation.ActivityMonitor(){override fun onStartActivity(intent:Intent):Instrumentation.ActivityResult? {
         if(intent.action==Intent.ACTION_GET_CONTENT){assertEquals("image/*",intent.type);assertTrue(intent.hasCategory(Intent.CATEGORY_OPENABLE));return Instrumentation.ActivityResult(Activity.RESULT_OK,Intent().setData(Uri.fromFile(file)))};return null } }
         i.addMonitor(monitor);try{click("receipt-image");compose.waitUntil(40_000){model.state?.phase==ReceiptPhase.EDIT}}finally{i.removeMonitor(monitor)} }
+    /** Synthetic field sheets staged by the host. Exercise picker, layout OCR, controller and UI. */
+    @Test fun receiptStudy() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("receiptStudy") == "yes")
+        open()
+        var correct = 0
+        for (page in listOf(2, 3)) for (variant in listOf("source", "plain", "clean", "live", "render")) {
+            val input = File(app.cacheDir, "study/$page-$variant.jpg")
+            input.copyTo(file, overwrite = true)
+            image()
+            val state = checkNotNull(model.state)
+            val extraction = checkNotNull(state.extraction)
+            val raw = state.draft.values[ReceiptField.TOTAL].orEmpty()
+            compose.onNodeWithTag("receipt-list").performScrollToNode(hasTestTag("receipt-total"))
+            compose.onNodeWithTag("receipt-total").assertTextContains(raw, substring = true)
+            val fields = checkNotNull(state.draft.normalized(state.rules))
+            val expected = if (page == 2) "23.65" else "48.40"
+            val plain = ReceiptParser.parse(extraction.source)!!.draft().normalized(state.rules)!!
+            val actual = fields[ReceiptField.TOTAL]
+            if (actual == expected) correct++
+            i.sendStatus(0, android.os.Bundle().apply {
+                putString("sheet_${page}_$variant", "text=${plain[ReceiptField.TOTAL] == expected} " +
+                    "layout=${actual == expected} fields=${fields.keys.joinToString()} " +
+                    "candidates=${extraction.fields.getValue(ReceiptField.TOTAL).candidates.size}")
+            })
+        }
+        assertEquals(10, correct)
+    }
+
     @Test fun reachableImageExtractionCorrectionEvidenceAndCompleteReview() {
         val session=ViewModelProvider(compose.activity)[PageHarborSessionViewModel::class.java];val before=session.documentSession
         open();image();assertEquals(ReceiptFixture.expected,model.state!!.draft.normalized(ReceiptRules()))
-        click("receipt-evidence-total");compose.onNodeWithText("Original: 12.00; normalized suggestion: 12.00").assertExists()
-        field("receipt-total","13.00");click("receipt-source-toggle");compose.onNodeWithTag("receipt-source").assertTextContains("Total 12.00",substring=true)
+        click("receipt-evidence-total")
+        compose.onNodeWithTag("receipt-list").performScrollToKey("evidence-TOTAL-0")
+        compose.onNodeWithText("Original: 12.00; normalized suggestion: 12.00", useUnmergedTree = true).assertIsDisplayed()
+        field("receipt-total","13.00");click("receipt-source-toggle")
+        compose.onNodeWithTag("receipt-list").performScrollToNode(hasTestTag("receipt-source"))
+        compose.onNodeWithTag("receipt-source").assertTextContains("Total 12.00",substring=true)
         click("receipt-review");assertEquals(ReceiptPhase.REVIEW,model.state!!.phase);assertEquals("13.00",model.state!!.reviewed!![ReceiptField.TOTAL])
         assertTrue(ReceiptValues.warnings(model.state!!.reviewed!!).isNotEmpty());assertEquals("12.00",model.state!!.extraction!!.fields.getValue(ReceiptField.TOTAL).candidates.single().raw)
         for(f in ReceiptField.entries){compose.onNodeWithTag("receipt-list").performScrollToNode(hasTestTag("receipt-reviewed-${f.name.lowercase()}"));compose.onNodeWithTag("receipt-reviewed-${f.name.lowercase()}").assertIsDisplayed()}
