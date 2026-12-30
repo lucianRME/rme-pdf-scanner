@@ -159,6 +159,18 @@ class ImportCropGeometryTest {
         assertTrue(crop == null || crop.corners[1].x * (width-1) >= 205)
     }
 
+    @Test fun smallBrightAttachmentDoesNotHideAnOtherwiseStraightEdge() {
+        val pixels = IntArray(width * height) { i ->
+            val x = i % width
+            val y = i / width
+            val paper = y in 41..278 && x in 38..199
+            val patch = y in 82..90 && x in 200..210
+            if (paper || patch) -1 else 0xff303030.toInt()
+        }
+        val crop = requireNotNull(ImportCropDetector.detect(width, height, pixels))
+        assertEquals(199f, crop.corners[1].x * (width-1), 1f)
+    }
+
     private fun scene(page: PageCrop, weakContrast: Boolean = false): IntArray =
         IntArray(width * height) { index ->
             val px = (index % width).toFloat() / (width - 1)

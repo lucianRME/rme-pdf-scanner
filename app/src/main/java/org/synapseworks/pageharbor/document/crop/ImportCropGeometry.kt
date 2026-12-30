@@ -108,14 +108,15 @@ internal object ImportCropDetector {
         val leftEdge = fit(left, yRange, width) ?: return null
         val rightEdge = fit(right, yRange, width) ?: return null
         // A straight fit through the middle can cut across curved ends. Reject a
-        // sustained outward deviation of the paper, allowing for isolated noise.
+        // sustained outward deviation. A short bright patch touching a straight
+        // side is not enough evidence of curvature.
         fun extendsPast(edge: IntArray, line: Line, depth: Int, direction: Int): Boolean {
             val tolerance = maxOf(2f, depth * .012f)
             var run = 0
             for (i in edge.indices) {
                 val outside = direction * (edge[i] - line.at(i.toFloat())) > tolerance
                 run = if (outside) run + 1 else 0
-                if (run >= maxOf(3, edge.size / 50)) return true
+                if (run >= maxOf(3, edge.size / 20)) return true
             }
             return false
         }
