@@ -26,6 +26,7 @@ internal object LocalDocumentCleanupFilter {
     private const val PaperWhite = 245f
     private const val MaximumGain = 1.6f
     private const val ContrastBlackPoint = 12f
+    private const val InkKnee = 32f
     private const val SharpeningAmount = 0.45f
     private const val MaximumSharpeningDelta = 12
 
@@ -91,6 +92,8 @@ internal object LocalDocumentCleanupFilter {
                 }
             }
         }
+        var paperSamples = 0
+        var hasDarkRegion = false
         val estimates = FloatArray(counts.size) { cell ->
             ensureActive()
             if (counts[cell] == 0) {
@@ -106,9 +109,26 @@ internal object LocalDocumentCleanupFilter {
                         break
                     }
                 }
+                // Sparse dark strokes on clean white paper benefit from the existing
+                // black point. A broad region near black can contain tonal detail.
+                if (!hasDarkRegion) {
+                    var dark = 0
+                    for (level in 0 until InkKnee.toInt()) dark += histograms[cell * 256 + level]
+                    hasDarkRegion = dark * 4 >= counts[cell]
+                }
+                // A light, fairly uniform region is evidence of paper. Use the existing
+                // tile histogram so we need no new bitmap reads or per-pixel mask.
+                if (paper >= PaperWhite / MaximumGain) {
+                    for (level in paper - 12..min(255, paper + 12)) {
+                        paperSamples += histograms[cell * 256 + level]
+                    }
+                }
                 (PaperWhite / max(1, paper)).coerceIn(1f, MaximumGain)
             }
         }
+        // Avoid retuning photos and graphics without substantial paper coverage.
+        val needsPaperLift = estimates.any { it > 1f && it < MaximumGain }
+        val preserveTones = paperSamples > counts.sum() / 3 && (needsPaperLift || hasDarkRegion)
         // A solid printed block can occupy a whole cell. Its brightness says nothing
         // about the paper. Use surrounding paper only when enclosed on both axes,
         // keeping the original estimate for broad shadows and the edges of the sheet.
@@ -134,13 +154,13 @@ internal object LocalDocumentCleanupFilter {
         }
         // Only bitmap callers opt in. General row providers keep the two sequential reads.
         if (workers == 1 || !parallelSlot.tryAcquire()) {
-            render(width, height, columns, rows, gains, coords, 0, height, Scratch(width, previous),
+            render(width, height, columns, rows, gains, coords, preserveTones, 0, height, Scratch(width, previous),
                 readRow, writeRow, ensureActive)
             return
         }
         try {
             processBands(width, height, workers, readRow, writeRow, ensureActive) { first, end, band ->
-                render(width, height, columns, rows, gains, coords, first, end, band.scratch,
+                render(width, height, columns, rows, gains, coords, preserveTones, first, end, band.scratch,
                     { y, row -> band.lines[y - first + 1].copyInto(row) },
                     { y, row -> row.copyInto(band.lines[y - first + 1]) }, {})
             }
@@ -205,7 +225,7 @@ internal object LocalDocumentCleanupFilter {
     }
 
     private fun render(
-        width: Int, height: Int, columns: Int, rows: Int, gains: FloatArray, coords: FloatArray,
+        width: Int, height: Int, columns: Int, rows: Int, gains: FloatArray, coords: FloatArray, preserveTones: Boolean,
         first: Int, end: Int, scratch: Scratch,
         readRow: (Int, IntArray) -> Unit, writeRow: (Int, IntArray) -> Unit, ensureActive: () -> Unit,
     ) {
@@ -232,11 +252,19 @@ internal object LocalDocumentCleanupFilter {
                 val upper = interpolate(gains[top * columns + left], gains[top * columns + right], fx)
                 val lower = interpolate(gains[bottom * columns + left], gains[bottom * columns + right], fx)
                 val gain = interpolate(upper, lower, fy)
-                row[x] = pixel and -0x1000000 or
-                    (normalize(pixel ushr 16 and 255, gain) shl 16) or
-                    (normalize(pixel ushr 8 and 255, gain) shl 8) or
-                    normalize(pixel and 255, gain)
-                luma[x] = luminance(row[x]).toByte()
+                val red = pixel ushr 16 and 255
+                val green = pixel ushr 8 and 255
+                val blue = pixel and 255
+                val headroom = if (preserveTones) 255f * gain - PaperWhite else 0f
+                val r = normalize(red, gain, headroom)
+                if (red == green && green == blue) {
+                    row[x] = pixel and -0x1000000 or (r * 0x010101)
+                    luma[x] = r.toByte()
+                } else {
+                    row[x] = pixel and -0x1000000 or (r shl 16) or
+                        (normalize(green, gain, headroom) shl 8) or normalize(blue, gain, headroom)
+                    luma[x] = luminance(row[x]).toByte()
+                }
             }
         }
         readNormalizedRow(first, current, currentLuma)
@@ -297,9 +325,20 @@ internal object LocalDocumentCleanupFilter {
         }
     }
 
-    private fun normalize(channel: Int, gain: Float): Int =
-        ((channel * gain - ContrastBlackPoint) * 255f / (255f - ContrastBlackPoint))
-            .roundToInt().coerceIn(0, 255)
+    private fun normalize(channel: Int, gain: Float, headroom: Float): Int {
+        val lit = channel * gain
+        val middle = contrast(lit)
+        if (headroom == 0f) return middle.roundToInt().coerceIn(0, 255)
+        // The middle segment meets a gentler slope near black and near the paper white.
+        // Clamping to those lines preserves detail and avoids clipping in corrected shadows.
+        val ink = min(InkKnee, lit) * inkSlope
+        val highlight = 255f - (255 - channel) / headroom * gain * whiteHeadroom
+        return max(ink, min(middle, highlight)).roundToInt()
+    }
+
+    private fun contrast(lit: Float) = (lit - ContrastBlackPoint) * 255f / (255f - ContrastBlackPoint)
+    private val inkSlope = contrast(InkKnee) / InkKnee
+    private val whiteHeadroom = 255f - contrast(PaperWhite)
 
     private fun interpolate(a: Float, b: Float, weight: Float): Float = a + (b - a) * weight
 
