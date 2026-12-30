@@ -6,18 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.10.0] - Release candidate
+
 - Improve protection against losing a newly saved library document after an abrupt shutdown.
 - Swipe between scanned pages at normal zoom and confirm the page number before removing it from the toolbar.
-- Improve native crop suggestions for dense print, shaded sheets, narrow receipts and cards. Reuse a single decode for initial corner review.
+- Improve native crop suggestions for dense print, shaded sheets, narrow receipts and cards. Guard against cutting off bent edges or one half of an open book. Reuse the initial preview decode and avoid copying detected regions.
 - Speed up Document Cleanup on eligible multicore devices and reduce unnecessary work in Auto Enhance.
 - Reduce bright halos around solid print in Document Cleanup. Existing cleanup edits can render differently when opened or exported again. Originals remain intact.
 - Preserve light ink and colour detail in Auto Enhance. Existing edits can render differently. The original stays intact.
-- Recognize more Irish and Romanian receipt labels and leave conflicting detected totals for review. Avoid an extra JPEG conversion during receipt and business card recognition.
+- Recognize more Irish and Romanian receipt labels, including fragmented totals. Leave conflicting detected amounts for review. Avoid an extra JPEG conversion during receipt and business card recognition.
 - Preserve smaller JPEG streams when reducing PDF size.
 - Keep Android’s first fullscreen confirmation stable and reuse PDF rendering buffers.
 - Use the current window size for compact controls and improve Romanian editor labels.
 
-[Draft English and Romanian release notes](docs/releases/v1.10.0.md)
+[English and Romanian release notes](docs/releases/v1.10.0.md)
 
 ## [1.9.2] - 2026-12-29
 
