@@ -42,7 +42,7 @@ internal class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
         controller.lock(deferred != null); job?.cancel(); publish()
         if(state == null) deferred = null
     }
-    fun pause(owner: String, epoch: Long) { controller.pause(owner, epoch, "Camera unavailable. Retry, choose an image or enter fields manually."); publish() }
+    fun pause(owner: String, epoch: Long) { controller.pause(owner, epoch, ReceiptProblem.UNAVAILABLE); publish() }
     fun beginPermission(owner: String, epoch: Long): Boolean {
         val t = ReceiptToken(owner, epoch)
         if(permission != null || !controller.matches(t, ReceiptPhase.CAMERA)) return false
@@ -51,7 +51,7 @@ internal class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
     fun permissionResult(allowed: Boolean) {
         val t = permission ?: return; permission = null
         if(!controller.matches(t, ReceiptPhase.CAMERA)) return
-        if(allowed) reset() else { controller.pause(t.owner, t.epoch, "Camera access denied. Choose an image, enter fields manually, or allow access in Android."); publish() }
+        if(allowed) reset() else { controller.pause(t.owner, t.epoch, ReceiptProblem.DENIED); publish() }
     }
     fun beginPicker(owner: String, epoch: Long): Boolean {
         val accepted = controller.beginPicker(owner, epoch)
@@ -107,7 +107,7 @@ internal class ReceiptViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun captureFailed(token: ReceiptToken) {
-        capturing.set(false); controller.pause(token.owner, token.epoch, "The receipt photo could not be captured. Retry or choose an image."); publish()
+        capturing.set(false); controller.pause(token.owner, token.epoch, ReceiptProblem.FAILED); publish()
     }
     fun edit(owner: String, epoch: Long, field: ReceiptField, value: String) { controller.edit(owner,epoch,field,value); publish() }
     fun rules(owner: String, epoch: Long, rules: ReceiptRules) { controller.rules(owner,epoch,rules); publish() }

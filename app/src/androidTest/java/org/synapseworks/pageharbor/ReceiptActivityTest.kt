@@ -1,5 +1,6 @@
 package org.synapseworks.pageharbor
 
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import android.app.*
 import android.content.Intent
 import android.net.Uri
@@ -72,7 +73,7 @@ class ReceiptActivityTest {
         open();image();assertEquals(ReceiptFixture.expected,model.state!!.draft.normalized(ReceiptRules()))
         click("receipt-evidence-total")
         compose.onNodeWithTag("receipt-list").performScrollToKey("evidence-TOTAL-0")
-        compose.onNodeWithText("Original: 12.00; normalized suggestion: 12.00", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(PrivacyR.string.receipt_candidate, "12.00", "12.00"), useUnmergedTree = true).assertIsDisplayed()
         field("receipt-total","13.00");click("receipt-source-toggle")
         compose.onNodeWithTag("receipt-list").performScrollToNode(hasTestTag("receipt-source"))
         compose.onNodeWithTag("receipt-source").assertTextContains("Total 12.00",substring=true)
@@ -86,7 +87,7 @@ class ReceiptActivityTest {
     }
     @Test fun manualAmbiguousFormatsInvalidValuesAndSparseReviewAreReachable() {
         open();click("receipt-manual");field("receipt-date","03/04/2026");field("receipt-currency","$");field("receipt-total","12.OO");click("receipt-review")
-        assertEquals(ReceiptPhase.EDIT,model.state!!.phase);compose.onNodeWithTag("receipt-error").assertExists()
+        assertEquals(ReceiptPhase.EDIT,model.state!!.phase);compose.onNodeWithTag("receipt-error").assertTextEquals(compose.activity.getString(PrivacyR.string.receipt_format_error))
         field("receipt-currency","USD");field("receipt-total","-5.20");click("receipt-date-rule");click("receipt-review")
         assertEquals("2026-04-03",model.state!!.reviewed!![ReceiptField.DATE]);assertEquals("-5.20",model.state!!.reviewed!![ReceiptField.TOTAL])
         click("receipt-correct");field("receipt-date","");field("receipt-currency","");field("receipt-total","");click("receipt-review");assertTrue(model.state!!.reviewed!!.isEmpty())

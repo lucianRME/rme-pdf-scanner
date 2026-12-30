@@ -4,13 +4,23 @@ import org.synapseworks.pageharbor.ocr.*
 import java.text.Normalizer
 import kotlin.math.abs
 
+// Preserve the established workbook evidence labels independently of the display locale.
+internal enum class ReceiptHint(val workbookLabel: String) {
+    OVERFLOW("Too many candidates — review source"),
+    ABSENT("Missing — enter if known"),
+    CONFLICT("Uncertain or conflicting — review source"),
+    HEADER("Header suggestion — verify merchant"),
+    SUGGESTION("Label/format suggestion — verify")
+}
+
 internal data class ReceiptRow(val indices: List<Int>, val text: String, val bounds: OcrTextBounds? = null) {
     override fun toString() = "ReceiptRow(<redacted>)"
 }
 internal data class ReceiptCandidate(val raw: String, val normalized: String?, val rows: List<ReceiptRow>) {
     override fun toString() = "ReceiptCandidate(<redacted>)"
 }
-internal data class ReceiptSuggestion(val value: String?, val candidates: List<ReceiptCandidate>, val status: String) {
+internal data class ReceiptSuggestion(val value: String?, val candidates: List<ReceiptCandidate>, val hint: ReceiptHint) {
+    val status get() = hint.workbookLabel
     override fun toString() = "ReceiptSuggestion(<redacted>)"
 }
 internal data class ReceiptExtraction(val source: String, val rows: List<ReceiptRow>, val fields: Map<ReceiptField, ReceiptSuggestion>) {
@@ -175,10 +185,10 @@ internal object ReceiptParser {
             val normalized = list.map { it.normalized }.distinct()
             val good = f !in overflow && normalized.size == 1 && normalized[0] != null
             ReceiptSuggestion(if(good) { if(f==ReceiptField.CURRENCY) normalized[0] else suggestion(f, list.first().raw) } else null, list,
-                when { f in overflow -> "Too many candidates — review source"; list.isEmpty() -> "Missing — enter if known"
-                    !good -> "Uncertain or conflicting — review source"
-                    f==ReceiptField.MERCHANT && !labelledMerchant -> "Header suggestion — verify merchant"
-                    else -> "Label/format suggestion — verify" })
+                when { f in overflow -> ReceiptHint.OVERFLOW; list.isEmpty() -> ReceiptHint.ABSENT
+                    !good -> ReceiptHint.CONFLICT
+                    f==ReceiptField.MERCHANT && !labelledMerchant -> ReceiptHint.HEADER
+                    else -> ReceiptHint.SUGGESTION })
         }
         return ReceiptExtraction(text,rows,fields)
     }

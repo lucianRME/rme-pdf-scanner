@@ -2,11 +2,13 @@ package org.synapseworks.pageharbor.receipt
 
 import java.util.UUID
 
+internal enum class ReceiptProblem { UNAVAILABLE, DENIED, FAILED, PENDING, LIMITS, FORMAT_ERROR }
+
 internal enum class ReceiptPhase { CAMERA, PAUSED, PICKER, CAPTURING, OCR, EDIT, REVIEW }
 internal class ReceiptToken(val owner: String, val epoch: Long)
 internal data class ReceiptState(val owner: String, val epoch: Long, val phase: ReceiptPhase = ReceiptPhase.CAMERA,
     val extraction: ReceiptExtraction? = null, val draft: ReceiptDraft = ReceiptDraft(), val rules: ReceiptRules = ReceiptRules(),
-    val reviewed: Map<ReceiptField,String>? = null, val problem: String? = null) {
+    val reviewed: Map<ReceiptField,String>? = null, val problem: ReceiptProblem? = null) {
     override fun toString() = "ReceiptState(<redacted>)"
 }
 
@@ -33,7 +35,7 @@ internal class ReceiptController {
         active = false
         if(state?.phase!=ReceiptPhase.PICKER && !(pendingInput && state?.phase==ReceiptPhase.OCR)) close()
     }
-    @Synchronized fun pause(owner: String, generation: Long, message: String) {
+    @Synchronized fun pause(owner: String, generation: Long, message: ReceiptProblem) {
         if(!matches(ReceiptToken(owner,generation)) || state?.phase !in setOf(ReceiptPhase.CAMERA,ReceiptPhase.CAPTURING)) return
         state = ReceiptState(owner,++epoch,ReceiptPhase.PAUSED,problem=message)
     }
@@ -48,7 +50,7 @@ internal class ReceiptController {
     @Synchronized fun beginPicker(owner: String, generation: Long): Boolean {
         val s = state ?: return false
         if(!matches(ReceiptToken(owner,generation)) || s.phase in setOf(ReceiptPhase.CAPTURING,ReceiptPhase.OCR,ReceiptPhase.PICKER)) return false
-        if(picker!=null) { state=s.copy(problem="An earlier image selection is still pending. Return from it first."); return false }
+        if(picker!=null) { state=s.copy(problem=ReceiptProblem.PENDING); return false }
         picker=ReceiptToken(owner,++epoch); state=ReceiptState(owner,epoch,ReceiptPhase.PICKER); return true
     }
     @Synchronized fun picked(hasImage: Boolean): ReceiptToken? {
@@ -60,7 +62,7 @@ internal class ReceiptController {
     @Synchronized fun complete(t: ReceiptToken, extraction: ReceiptExtraction?) {
         if(!matches(t,ReceiptPhase.OCR)) return
         state=if(extraction!=null) state!!.copy(phase=ReceiptPhase.EDIT,extraction=extraction,draft=extraction.draft())
-        else state!!.copy(phase=ReceiptPhase.PAUSED,problem="Receipt recognition could not finish within supported limits. Retry or enter fields manually.")
+        else state!!.copy(phase=ReceiptPhase.PAUSED,problem=ReceiptProblem.LIMITS)
     }
     @Synchronized fun manual() { val s=state ?: return
         if(active && s.phase in setOf(ReceiptPhase.CAMERA,ReceiptPhase.PAUSED)) state=s.copy(epoch=++epoch,phase=ReceiptPhase.EDIT,problem=null)
@@ -79,7 +81,7 @@ internal class ReceiptController {
         if(!matches(ReceiptToken(owner,generation),ReceiptPhase.EDIT)) return
         val s=state!!; val normalized=s.draft.normalized(s.rules)
         state=if(normalized!=null) s.copy(phase=ReceiptPhase.REVIEW,reviewed=normalized,problem=null)
-        else s.copy(problem="Correct or clear invalid fields. Use a supported date, currency and exact amount format.")
+        else s.copy(problem=ReceiptProblem.FORMAT_ERROR)
     }
     @Synchronized fun correct() { if(active && state?.phase==ReceiptPhase.REVIEW) state=state!!.copy(phase=ReceiptPhase.EDIT,reviewed=null) }
 }

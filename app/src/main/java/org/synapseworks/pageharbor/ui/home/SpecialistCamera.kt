@@ -2,6 +2,8 @@ package org.synapseworks.pageharbor.ui.home
 
 import org.synapseworks.pageharbor.ui.theme.RmeTextButton
 
+import androidx.compose.ui.res.stringResource
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -41,9 +43,9 @@ internal fun <T : Any> SpecialistCamera(
         controls = { modifier ->
             LazyColumn(modifier.testTag("$tool-list"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 item { Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
-                item { RmeTextButton(chooseImage, enabled = !capturing, modifier = Modifier.testTag("$tool-image")) { Text("Choose image") } }
+                item { RmeTextButton(chooseImage, enabled = !capturing, modifier = Modifier.testTag("$tool-image")) { Text(stringResource(PrivacyR.string.receipt_image)) } }
                 item { RmeTextButton(manual, enabled = !capturing, modifier = Modifier.testTag("$tool-manual")) { Text(manualLabel) } }
-                item { RmeTextButton(close, modifier = Modifier.testTag("$tool-close")) { Text("Back to library") } }
+                item { RmeTextButton(close, modifier = Modifier.testTag("$tool-close")) { Text(stringResource(PrivacyR.string.receipt_close)) } }
             }
         },
         shutter = {

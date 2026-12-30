@@ -54,7 +54,7 @@ class XlsxReviewActivityTest {
             val count=base.listFiles().orEmpty().size
             compose.runOnIdle{vm.review(true);vm.generate()};compose.waitUntil(30000){!vm.busy}
             assertNull(vm.prepared);assertEquals(count,base.listFiles().orEmpty().size)
-            assertTrue(vm.message.orEmpty().startsWith("Workbook declined"))
+            assertEquals(org.synapseworks.pageharbor.privacy.R.string.receipt_book_declined, vm.message)
         }finally{created.forEach{assertTrue(it.delete())}}
     }
     @Test fun competingShareOwnersRespectTheCombinedCopyBudget(){

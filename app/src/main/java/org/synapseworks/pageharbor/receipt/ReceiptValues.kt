@@ -5,6 +5,8 @@ import java.math.RoundingMode
 import java.time.LocalDate
 import java.util.Locale
 
+internal enum class ReceiptWarning { SIGN, MISMATCH, PAYMENT }
+
 internal enum class ReceiptField(val label: String) {
     MERCHANT("Merchant"), DATE("Transaction date"), CURRENCY("Currency"), SUBTOTAL("Subtotal"),
     TAX("Tax"), TOTAL("Total"), TENDER("Tender"), CHANGE("Change"), DISCOUNT("Discount"), REFUND("Refund");
@@ -71,19 +73,19 @@ internal object ReceiptValues {
             else -> amount(s, rules.decimals)
         }
     }
-    fun warnings(values: Map<ReceiptField, String>): List<String> {
+    fun warnings(values: Map<ReceiptField, String>): List<ReceiptWarning> {
         fun n(f: ReceiptField) = values[f]?.let(::BigDecimal)
-        val result = mutableListOf<String>()
+        val result = mutableListOf<ReceiptWarning>()
         val subtotal = n(ReceiptField.SUBTOTAL); val tax = n(ReceiptField.TAX); val total = n(ReceiptField.TOTAL)
         val discount = n(ReceiptField.DISCOUNT)
         if(subtotal != null && tax != null && total != null) {
-            if(discount != null && discount.signum() > 0) result += "Discount sign needs review; no subtraction was inferred."
+            if(discount != null && discount.signum() > 0) result += ReceiptWarning.SIGN
             else if((subtotal + tax + (discount ?: BigDecimal.ZERO)).compareTo(total) != 0)
-                result += "Subtotal + tax + signed discount differs from printed total. Amounts were preserved."
+                result += ReceiptWarning.MISMATCH
         }
         val tender = n(ReceiptField.TENDER); val change = n(ReceiptField.CHANGE)
         if(tender != null && change != null && total != null && (tender - change).compareTo(total) != 0)
-            result += "Tender minus change differs from printed total. Amounts were preserved."
+            result += ReceiptWarning.PAYMENT
         return result
     }
 }

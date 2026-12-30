@@ -65,13 +65,13 @@ internal fun Instrumentation.xlsxSaveChecks() {
         ui.click("Save separate XLSX")
         ui.saveToDownloads()
         ui.awaitSaveCompletion { !vm.busy && !vm.picker }
-        check(vm.message?.startsWith("Separate XLSX saved")==true);val saved=checkNotNull(vm.savedDestination);check(app.contentResolver.openInputStream(saved)!!.use{it.readBytes()}.contentEquals(bytes));File(evidence,"actual-save.xlsx").writeBytes(bytes);check(android.provider.DocumentsContract.deleteDocument(app.contentResolver,saved))
+        check(vm.message == org.synapseworks.pageharbor.privacy.R.string.receipt_book_saved);val saved=checkNotNull(vm.savedDestination);check(app.contentResolver.openInputStream(saved)!!.use{it.readBytes()}.contentEquals(bytes));File(evidence,"actual-save.xlsx").writeBytes(bytes);check(android.provider.DocumentsContract.deleteDocument(app.contentResolver,saved))
         xlsxSmokeStage="faults"
         fun destination():Uri {val u=WorkflowFaultProvider.reset(app,vm.name);WorkflowFaultProvider.mime=XLSX_MIME;return u}
         target=destination();main{check(vm.beginSave()!=null);vm.destination(null)};check(WorkflowFaultProvider.opened==0)
         target=destination();main{vm.destination(target)};check(WorkflowFaultProvider.opened==0)
-        target=destination();WorkflowFaultProvider.redirect=source;source.writeBytes(byteArrayOf());main{check(vm.beginSave()!=null);vm.destination(target)};idle();check(source.length()==0L&&vm.message?.contains("failed")==true);source.writeBytes(original)
-        target=destination();WorkflowFaultProvider.failOpen=true;main{check(vm.beginSave()!=null);vm.destination(target)};idle();check(vm.message?.contains("failed")==true)
+        target=destination();WorkflowFaultProvider.redirect=source;source.writeBytes(byteArrayOf());main{check(vm.beginSave()!=null);vm.destination(target)};idle();check(source.length()==0L&&vm.message == org.synapseworks.pageharbor.privacy.R.string.receipt_book_failed);source.writeBytes(original)
+        target=destination();WorkflowFaultProvider.failOpen=true;main{check(vm.beginSave()!=null);vm.destination(target)};idle();check(vm.message == org.synapseworks.pageharbor.privacy.R.string.receipt_book_failed)
         target=destination();WorkflowFaultProvider.readOnlyWrite=true;main{check(vm.beginSave()!=null);vm.destination(target)};idle();check(WorkflowFaultProvider.bytes(app).isEmpty())
         target=destination();WorkflowFaultProvider.entered=java.util.concurrent.CountDownLatch(1);WorkflowFaultProvider.release=java.util.concurrent.CountDownLatch(1)
         main{check(vm.beginSave()!=null);vm.destination(target)};check(WorkflowFaultProvider.entered!!.await(10,java.util.concurrent.TimeUnit.SECONDS));main{vm.close()};WorkflowFaultProvider.release!!.countDown();ui.until{!vm.visible};SystemClock.sleep(200);check(WorkflowFaultProvider.bytes(app).isEmpty())

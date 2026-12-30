@@ -910,7 +910,7 @@
     <string name="document_edit_collage">Document collage</string>
     <string name="tools_extraction_heading">Extract text &amp; data</string>
     <string name="tools_business_card">Scan business card</string>
-    <string name="tools_receipt">Extract receipt</string>
+    <string name="tools_receipt">@string/receipt_tool</string>
     <string name="tools_table">Extract table</string>
     <string name="tools_pdf_form">Fill PDF form</string>
     <string name="tools_pdf_text">Edit PDF text</string>

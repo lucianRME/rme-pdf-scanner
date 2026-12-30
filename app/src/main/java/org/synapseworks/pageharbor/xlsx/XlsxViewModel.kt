@@ -1,6 +1,7 @@
 package org.synapseworks.pageharbor.xlsx
 
 import android.app.Application
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
@@ -32,7 +33,7 @@ internal class XlsxViewModel(application:Application):AndroidViewModel(applicati
     var name by mutableStateOf("Workbook.xlsx");private set
     var busy by mutableStateOf(false);private set
     var progress by mutableStateOf(0);private set
-    var message by mutableStateOf<String?>(null);private set
+    var message by mutableStateOf<Int?>(null);private set
     var picker by mutableStateOf(false);private set
     var reviewed by mutableStateOf(false);private set
     var savedDestination:Uri?=null;private set
@@ -49,19 +50,19 @@ internal class XlsxViewModel(application:Application):AndroidViewModel(applicati
     }
     private fun addInput(input:XlsxInput):Int? {
         if(!active||busy||picker)return null
-        if(!input.exportable||inputs.size>=16){visible=true;collecting=false;message="Workbook source declined: unverified image identity or source/work limit. Original extraction remains available.";return null}
+        if(!input.exportable||inputs.size>=16){visible=true;collecting=false;message=PrivacyR.string.receipt_book_identity;return null}
         val n=(1..16).first{it !in inputs}
         inputs[n]=input;return n
     }
     fun openEmpty(){if(!busy&&!picker&&active){visible=true;collecting=false}}
     fun table(state:TableState,input:XlsxInput) {
-        if(book.tables.size>=4){message="At most four tables per workbook.";return}
+        if(book.tables.size>=4){message=PrivacyR.string.receipt_book_tables;return}
         if(state.phase!=TablePhase.REVIEW||!state.confirmed)return
         val n=addInput(input)?:return
         mutate(book.copy(tables=book.tables+XlsxCapture.table(state,n,input.kind)));visible=true;collecting=false
     }
     fun receipt(state:ReceiptState,input:XlsxInput) {
-        if(book.expenses.size>=12){message="At most twelve receipts per workbook.";return}
+        if(book.expenses.size>=12){message=PrivacyR.string.receipt_book_receipts;return}
         if(state.phase!=ReceiptPhase.REVIEW)return
         val n=addInput(input)?:return
         mutate(book.copy(expenses=book.expenses+XlsxCapture.receipt(state,n,input.kind)));visible=true;collecting=false
@@ -105,14 +106,14 @@ internal class XlsxViewModel(application:Application):AndroidViewModel(applicati
                     val guards=currentInputs.values.mapNotNull{it.guard}+workflowSourceGuard(getApplication(),Uri.fromFile(f))
                     XlsxPrepared(f,workflowDigest(f.inputStream(),XLSX_MAX,check),frozen,currentRevision,activityOwner,guards)
                 }}
-                ensureActive();check(active&&epoch==token);prepared=result;output=null;message="Reviewed workbook generated. Save a separate copy or Share; inspect it in a spreadsheet application."
-            }catch(_:CancellationException){}catch(_:OutOfMemoryError){message="Workbook exceeded available memory. Nothing accepted."}
-            catch(_:Exception){message="Workbook declined: unsupported value, fit, source change or storage limit. Originals unchanged."}
+                ensureActive();check(active&&epoch==token);prepared=result;output=null;message=PrivacyR.string.receipt_book_generated
+            }catch(_:CancellationException){}catch(_:OutOfMemoryError){message=PrivacyR.string.receipt_book_memory}
+            catch(_:Exception){message=PrivacyR.string.receipt_book_declined}
             finally{withContext(NonCancellable+Dispatchers.IO){output?.delete()};if(token==epoch)busy=false}
         }
     }
     fun beginSave():String? {
-        if(reservation!=null){message="Finish or cancel the outstanding Android Save first.";return null}
+        if(reservation!=null){message=PrivacyR.string.receipt_book_busy;return null}
         val p=prepared?:return null;if(!active||busy||picker||!nameValid())return null
         reservation=Reservation(epoch,p,name);picker=true;return name
     }
@@ -120,13 +121,13 @@ internal class XlsxViewModel(application:Application):AndroidViewModel(applicati
         val pending=reservation?:return;reservation=null
         if(!picker||pending.epoch!=epoch||prepared!==pending.prepared||!active)return
         picker=false
-        if(uri==null){message="Save cancelled. Reviewed workbook retained; source unchanged.";return}
+        if(uri==null){message=PrivacyR.string.receipt_book_cancelled;return}
         val token=epoch;busy=true
         job=viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO){work.withLock{writeXlsx(getApplication(),pending.prepared.file,uri,pending.name,pending.prepared.digest,pending.prepared.guards){ensureActive();check(active&&epoch==token)}}}
-                ensureActive();check(active&&epoch==token);savedDestination=uri;message="Separate XLSX saved and bytes verified. Original sources unchanged."
-            }catch(_:CancellationException){}catch(_:Exception){message="Save failed or was interrupted. Inspect any user-owned partial file before retrying; it was not deleted or overwritten."}
+                ensureActive();check(active&&epoch==token);savedDestination=uri;message=PrivacyR.string.receipt_book_saved
+            }catch(_:CancellationException){}catch(_:Exception){message=PrivacyR.string.receipt_book_failed}
             finally{if(epoch==token)busy=false}
         }
     }
@@ -147,14 +148,14 @@ internal class XlsxViewModel(application:Application):AndroidViewModel(applicati
                 ensureActive();check(active&&epoch==token)
                 val app=getApplication<Application>();val uri=FileProvider.getUriForFile(app,app.packageName+".fileprovider",file)
                 launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type=XLSX_MIME;putExtra(Intent.EXTRA_STREAM,uri);clipData=ClipData.newRawUri("XLSX",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)},"Share reviewed workbook"));handed=true
-                message="Shared reviewed XLSX. The receiving app controls its copy."
-            }catch(_:CancellationException){}catch(_:Exception){message="Share unavailable. No original changed."}
+                message=PrivacyR.string.receipt_book_shared
+            }catch(_:CancellationException){}catch(_:Exception){message=PrivacyR.string.receipt_book_share_failed}
             finally{if(!handed)directory?.deleteRecursively();if(epoch==token)busy=false}
         }
     }
     fun foreground(unlocked:Boolean){active=unlocked}
     fun background(recreating:Boolean,awaitingInput:Boolean=false){if(!recreating&&(picker||collecting&&awaitingInput)){active=false;return};close()}
-    fun cancelWork(){if(!active)return;epoch++;job?.cancel();busy=false;message="Cancelled. Any external partial file remains under your control."}
+    fun cancelWork(){if(!active)return;epoch++;job?.cancel();busy=false;message=PrivacyR.string.receipt_book_stopped}
     fun close() {
         val files=root.listFiles().orEmpty().toList();active=false;epoch++;val previous=job;previous?.cancel();visible=false;collecting=false;picker=false;busy=false;prepared=null;book=XlsxBook();inputs.clear();reviewed=false;savedDestination=null;name="Workbook.xlsx"
         viewModelScope.launch(NonCancellable+Dispatchers.IO){previous?.join();files.forEach{it.delete()};root.delete()}

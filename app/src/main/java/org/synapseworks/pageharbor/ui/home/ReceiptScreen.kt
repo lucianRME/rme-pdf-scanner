@@ -48,7 +48,9 @@ import org.synapseworks.pageharbor.document.capture.CameraAccess
     Surface(Modifier.fillMaxSize().testTag("receipt-screen")) {
         if (allowed && (s.phase == ReceiptPhase.CAMERA || s.phase == ReceiptPhase.CAPTURING)) {
             SpecialistCamera(
-                tool = "receipt", title = "Scan receipt", shutterLabel = "Capture receipt", manualLabel = "Enter fields manually",
+                tool = "receipt", title = stringResource(PrivacyR.string.receipt_scan),
+                shutterLabel = stringResource(PrivacyR.string.receipt_capture),
+                manualLabel = stringResource(PrivacyR.string.receipt_enter),
                 owner = s.owner, epoch = s.epoch, capturing = s.phase == ReceiptPhase.CAPTURING,
                 begin = { model.beginCapture(s.owner, s.epoch) }, captured = model::captured, failed = model::captureFailed,
                 unavailable = { model.pause(s.owner, s.epoch) }, chooseImage = { chooseImage(s.owner, s.epoch) },
@@ -111,25 +113,62 @@ import org.synapseworks.pageharbor.document.capture.CameraAccess
                         val normalized = ReceiptValues.normalize(field,raw,s.rules)
                         val suggestion = s.extraction?.fields?.get(field)
                         item(key="value-${field.name}") {
-                            if(reviewing) Text("${field.label}: ${s.reviewed?.get(field) ?: "Missing / not supplied"}",Modifier.testTag("receipt-reviewed-${field.name.lowercase()}"))
-                            else RmeTextField(value=raw,onValueChange={model.edit(s.owner,s.epoch,field,it)},label={Text(field.label)},singleLine=true,
-                                modifier=Modifier.fillMaxWidth().testTag("receipt-${field.name.lowercase()}"))
-                            Text(if(field in s.draft.corrected) "User corrected — original evidence retained" else suggestion?.status ?: "Missing — enter if known")
-                            if(!reviewing && raw.isNotBlank()) Text("Normalized: ${normalized ?: "Uncertain / invalid — correct or clear"}")
+                            val name = stringResource(field.labelRes)
+                            val invalid = raw.isNotBlank() && normalized == null
+                            if (reviewing) {
+                                Text(
+                                    stringResource(PrivacyR.string.receipt_review_value, name,
+                                        s.reviewed?.get(field) ?: stringResource(PrivacyR.string.receipt_missing)),
+                                    Modifier.testTag("receipt-reviewed-${field.name.lowercase()}"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            } else {
+                                RmeTextField(
+                                    value = raw, onValueChange = { model.edit(s.owner, s.epoch, field, it) },
+                                    label = { Text(name) }, singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("receipt-${field.name.lowercase()}"),
+                                )
+                            }
+                            val hint = when {
+                                field in s.draft.corrected && s.extraction == null -> PrivacyR.string.receipt_entered
+                                field in s.draft.corrected -> PrivacyR.string.receipt_corrected
+                                else -> suggestion?.hint?.labelRes ?: PrivacyR.string.receipt_absent
+                            }
+                            Text(stringResource(hint), style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!reviewing && raw.isNotBlank()) {
+                                if (invalid) {
+                                    Text(stringResource(PrivacyR.string.receipt_invalid), color = MaterialTheme.colorScheme.error)
+                                } else Text(stringResource(PrivacyR.string.receipt_normalized, normalized.orEmpty()))
+                            }
                         }
-                        val candidates=suggestion?.candidates.orEmpty()
-                        if(candidates.isNotEmpty()) {
-                            item(key="evidence-button-${field.name}") { RmeTextButton(onClick={ evidenceField=if(evidenceField==field) null else field },modifier=Modifier.testTag("receipt-evidence-${field.name.lowercase()}")) { Text("${field.label} source evidence (${candidates.size})") } }
-                            if(evidenceField==field) candidates.forEachIndexed { index,candidate -> item(key="evidence-${field.name}-$index") {
-                                Text("Source rows ${candidate.rows.flatMap { it.indices }.joinToString { (it+1).toString() }}: " + cardDisplay(candidate.rows.joinToString("\n") { it.text }))
-                                Text("Original: ${cardDisplay(candidate.raw)}; normalized suggestion: ${candidate.normalized ?: "Uncertain"}")
-                            } }
+                        val candidates = suggestion?.candidates.orEmpty()
+                        if (candidates.isNotEmpty()) {
+                            item(key = "evidence-button-${field.name}") {
+                                RmeTextButton(
+                                    onClick = { evidenceField = if (evidenceField == field) null else field },
+                                    modifier = Modifier.testTag("receipt-evidence-${field.name.lowercase()}"),
+                                ) {
+                                    val name = stringResource(field.labelRes)
+                                    Text(if (evidenceField == field) stringResource(PrivacyR.string.receipt_collapse, name)
+                                        else stringResource(PrivacyR.string.receipt_evidence, name, candidates.size))
+                                }
+                            }
+                            if (evidenceField == field) candidates.forEachIndexed { index, candidate ->
+                                item(key = "evidence-${field.name}-$index") {
+                                    Text(stringResource(PrivacyR.string.receipt_rows,
+                                        candidate.rows.flatMap { it.indices }.joinToString { (it + 1).toString() },
+                                        cardDisplay(candidate.rows.joinToString("\n") { it.text })))
+                                    Text(stringResource(PrivacyR.string.receipt_candidate, cardDisplay(candidate.raw),
+                                        candidate.normalized ?: stringResource(PrivacyR.string.receipt_uncertain)))
+                                }
+                            }
                         }
                     }
                     val values = if(reviewing) s.reviewed else s.draft.normalized(s.rules)
-                    values?.let { ReceiptValues.warnings(it) }?.forEachIndexed { index,warning -> item(key="warning-$index") { Text(warning,Modifier.testTag("receipt-warning"),color=MaterialTheme.colorScheme.error) } }
-                    item(key="source-toggle") { RmeTextButton(onClick={showSource=!showSource},modifier=Modifier.testTag("receipt-source-toggle")) { Text(stringResource(PrivacyR.string.receipt_source)) } }
-                    if(showSource) item(key="source") { Text(cardDisplay(s.extraction?.source.orEmpty()),Modifier.testTag("receipt-source")) }
+                    values?.let { ReceiptValues.warnings(it) }?.forEachIndexed { index,warning -> item(key="warning-$index") { Text(stringResource(warning.labelRes),Modifier.testTag("receipt-warning"),color=MaterialTheme.colorScheme.error) } }
+                    item(key="source-toggle") { RmeTextButton(onClick={showSource=!showSource},modifier=Modifier.testTag("receipt-source-toggle")) { Text(stringResource(if (showSource) PrivacyR.string.receipt_hide_source else PrivacyR.string.receipt_source)) } }
+                    if(showSource) item(key="source") { Text(cardDisplay(s.extraction?.source.orEmpty()).ifBlank { stringResource(PrivacyR.string.receipt_empty_source) },Modifier.testTag("receipt-source")) }
                     if(reviewing) {
                         item(key="review-notice") { Text(stringResource(PrivacyR.string.receipt_notice)) }
                         if(workbook!=null)item(key="workbook"){RmePrimaryButton(onClick=workbook,modifier=Modifier.fillMaxWidth().testTag("receipt-workbook")){Text(stringResource(PrivacyR.string.receipt_export))}}
@@ -137,7 +176,7 @@ import org.synapseworks.pageharbor.document.capture.CameraAccess
                     } else item(key="review") { RmePrimaryButton(onClick={model.review(s.owner,s.epoch)},modifier=Modifier.fillMaxWidth().testTag("receipt-review")) { Text(stringResource(PrivacyR.string.receipt_review)) } }
                 }
             }
-            s.problem?.let { problem -> item(key="problem") { Text(problem,Modifier.testTag("receipt-error"),color=MaterialTheme.colorScheme.error) } }
+            s.problem?.let { problem -> item(key="problem") { Text(stringResource(problem.labelRes),Modifier.testTag("receipt-error").semantics { liveRegion = LiveRegionMode.Polite },color=MaterialTheme.colorScheme.error) } }
             if(s.phase in setOf(ReceiptPhase.CAMERA,ReceiptPhase.PAUSED)) item(key="manual") { RmeSecondaryButton(onClick=model::manual,modifier=Modifier.fillMaxWidth().testTag("receipt-manual")) { Text(stringResource(PrivacyR.string.receipt_enter)) } }
             if(s.phase !in setOf(ReceiptPhase.CAPTURING,ReceiptPhase.OCR,ReceiptPhase.PICKER)) item(key="image") { RmeSecondaryButton(onClick={chooseImage(s.owner,s.epoch)},modifier=Modifier.fillMaxWidth().testTag("receipt-image")) { Text(stringResource(PrivacyR.string.receipt_choose)) } }
             if(s.phase in setOf(ReceiptPhase.EDIT,ReceiptPhase.REVIEW)) item(key="rescan") { RmeSecondaryButton(onClick=model::reset,modifier=Modifier.fillMaxWidth().testTag("receipt-recapture")) { Text(stringResource(PrivacyR.string.receipt_retake)) } }
@@ -145,3 +184,43 @@ import org.synapseworks.pageharbor.document.capture.CameraAccess
         }
     }
 }
+
+internal val ReceiptField.labelRes: Int
+    get() = when (this) {
+        ReceiptField.MERCHANT -> PrivacyR.string.receipt_merchant
+        ReceiptField.DATE -> PrivacyR.string.receipt_date
+        ReceiptField.CURRENCY -> PrivacyR.string.receipt_currency
+        ReceiptField.SUBTOTAL -> PrivacyR.string.receipt_subtotal
+        ReceiptField.TAX -> PrivacyR.string.receipt_tax
+        ReceiptField.TOTAL -> PrivacyR.string.receipt_total
+        ReceiptField.TENDER -> PrivacyR.string.receipt_tender
+        ReceiptField.CHANGE -> PrivacyR.string.receipt_change
+        ReceiptField.DISCOUNT -> PrivacyR.string.receipt_discount
+        ReceiptField.REFUND -> PrivacyR.string.receipt_refund
+    }
+
+internal val ReceiptProblem.labelRes: Int
+    get() = when (this) {
+        ReceiptProblem.UNAVAILABLE -> PrivacyR.string.receipt_unavailable
+        ReceiptProblem.DENIED -> PrivacyR.string.receipt_denied
+        ReceiptProblem.FAILED -> PrivacyR.string.receipt_failed
+        ReceiptProblem.PENDING -> PrivacyR.string.receipt_pending
+        ReceiptProblem.LIMITS -> PrivacyR.string.receipt_limits
+        ReceiptProblem.FORMAT_ERROR -> PrivacyR.string.receipt_format_error
+    }
+
+internal val ReceiptHint.labelRes: Int
+    get() = when (this) {
+        ReceiptHint.OVERFLOW -> PrivacyR.string.receipt_overflow
+        ReceiptHint.ABSENT -> PrivacyR.string.receipt_absent
+        ReceiptHint.CONFLICT -> PrivacyR.string.receipt_conflict
+        ReceiptHint.HEADER -> PrivacyR.string.receipt_header
+        ReceiptHint.SUGGESTION -> PrivacyR.string.receipt_suggestion
+    }
+
+internal val ReceiptWarning.labelRes: Int
+    get() = when (this) {
+        ReceiptWarning.SIGN -> PrivacyR.string.receipt_sign
+        ReceiptWarning.MISMATCH -> PrivacyR.string.receipt_mismatch
+        ReceiptWarning.PAYMENT -> PrivacyR.string.receipt_payment
+    }

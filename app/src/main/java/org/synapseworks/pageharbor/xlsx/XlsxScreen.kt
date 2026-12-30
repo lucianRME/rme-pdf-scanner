@@ -12,6 +12,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
+import org.synapseworks.pageharbor.ui.home.labelRes
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import org.synapseworks.pageharbor.receipt.*
@@ -23,11 +26,11 @@ import org.synapseworks.pageharbor.receipt.*
     var expanded by remember{mutableStateOf<String?>(null)}
     var merge by remember{mutableStateOf("1,1,1,2")}
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp).testTag("xlsx-screen"),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        item{Text("Reviewed workbook",style=MaterialTheme.typography.headlineSmall)}
-        item{Text("Editable cells from your reviewed receipts and tables. No original formulas, charts or business rules are recovered. Raw readings and corrections travel in Sources. This is not secure removal; use Share-Safe before extraction when needed.")}
-        item{Text("TEXT is the default. Numbers need explicit types and separators. Identifiers and leading zeros stay text. Missing amounts stay blank. Dates use 1900-03-01 through 9999-12-31. Supported currencies: EUR/USD/GBP/CAD/AUD/RON/CHF.")}
-        item{RmeActionRow {RmeSecondaryButton(onClick=addTable,enabled=enabled&&book.tables.size<4,modifier=Modifier.weight(1f).testTag("xlsx-add-table")){Text("Add reviewed table")};RmeSecondaryButton(onClick=addReceipt,enabled=enabled&&book.expenses.size<12,modifier=Modifier.weight(1f).testTag("xlsx-add-receipt")){Text("Add reviewed receipt")}}}
-        item{RmeTextField(vm.name,vm::rename,label={Text("Separate XLSX name")},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-name"))}
+        item{Text(stringResource(PrivacyR.string.receipt_book_title),style=MaterialTheme.typography.headlineSmall)}
+        item{Text(stringResource(PrivacyR.string.receipt_book_intro))}
+        item{Text(stringResource(PrivacyR.string.receipt_book_types))}
+        item{RmeActionRow {RmeSecondaryButton(onClick=addTable,enabled=enabled&&book.tables.size<4,modifier=Modifier.weight(1f).testTag("xlsx-add-table")){Text(stringResource(PrivacyR.string.receipt_book_table))};RmeSecondaryButton(onClick=addReceipt,enabled=enabled&&book.expenses.size<12,modifier=Modifier.weight(1f).testTag("xlsx-add-receipt")){Text(stringResource(PrivacyR.string.receipt_book_add))}}}
+        item{RmeTextField(vm.name,vm::rename,label={Text(stringResource(PrivacyR.string.receipt_book_name))},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-name"))}
         for((i,table)in book.tables.withIndex()) {
             item(key="table-$i") {
                 Text("Worksheet ${i+1}: ${table.name}",style=MaterialTheme.typography.titleMedium)
@@ -61,39 +64,66 @@ import org.synapseworks.pageharbor.receipt.*
             }
         }
         if(book.expenses.isNotEmpty()) {
-            item{RmeTextButton(onClick={vm.update(book.copy(template=XlsxTemplate.entries[(book.template.ordinal+1)%2]))},enabled=enabled,modifier=Modifier.testTag("xlsx-template")){Text("Template: ${book.template.label}")}}
+            item{RmeTextButton(onClick={vm.update(book.copy(template=XlsxTemplate.entries[(book.template.ordinal+1)%2]))},enabled=enabled,modifier=Modifier.testTag("xlsx-template")){Text(stringResource(if (book.template == XlsxTemplate.REGISTER) PrivacyR.string.receipt_book_register else PrivacyR.string.receipt_book_reimbursement))}}
             if(book.template==XlsxTemplate.REIMBURSEMENT)item {
-                RmeTextField(book.claimant,{vm.update(book.copy(claimant=it.take(128)))},label={Text("Claimant (optional)")},enabled=enabled,modifier=Modifier.fillMaxWidth())
-                RmeTextField(book.context,{vm.update(book.copy(context=it.take(128)))},label={Text("Report context (optional)")},enabled=enabled,modifier=Modifier.fillMaxWidth())
+                RmeTextField(book.claimant,{vm.update(book.copy(claimant=it.take(128)))},label={Text(stringResource(PrivacyR.string.receipt_book_claimant))},enabled=enabled,modifier=Modifier.fillMaxWidth())
+                RmeTextField(book.context,{vm.update(book.copy(context=it.take(128)))},label={Text(stringResource(PrivacyR.string.receipt_book_context))},enabled=enabled,modifier=Modifier.fillMaxWidth())
             }
         }
         for((i,e)in book.expenses.withIndex())item(key="expense-$i") {
-            Text("Receipt ${i+1} · S${e.source.number} page 1 · ${e.source.kind}",style=MaterialTheme.typography.titleMedium)
-            RmeTextField(e.merchant,{vm.expense(i,e.copy(merchant=it.take(256)))},label={Text("Merchant")},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-merchant-$i"))
-            RmeTextField(e.date,{vm.expense(i,e.copy(date=it.take(32)))},label={Text("Date (ISO YYYY-MM-DD or blank)")},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-date-$i"))
-            RmeTextField(e.currency,{vm.expense(i,e.copy(currency=it.take(3)))},label={Text("Confirmed currency code or blank")},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-currency-$i"))
-            RmeTextField(e.amount,{vm.expense(i,e.copy(amount=it.take(32)))},label={Text("Signed expense amount (dot decimal or missing)")},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-amount-$i"))
-            RmeTextField(e.tax,{vm.expense(i,e.copy(tax=it.take(32)))},label={Text("Printed tax (separate; not added to total)")},enabled=enabled,modifier=Modifier.fillMaxWidth())
-            RmeTextField(e.category,{vm.expense(i,e.copy(category=it.take(256)))},label={Text("Category (optional)")},enabled=enabled,modifier=Modifier.fillMaxWidth())
-            RmeTextField(e.purpose,{vm.expense(i,e.copy(purpose=it.take(256)))},label={Text("Purpose (optional)")},enabled=enabled,modifier=Modifier.fillMaxWidth())
-            RmeTextButton(onClick={expanded=if(expanded=="receipt-$i")null else "receipt-$i"},modifier=Modifier.testTag("xlsx-source-$i")){Text("Show receipt readings and corrections")}
-            if(expanded=="receipt-$i"){Text(e.source.raw);ReceiptField.entries.forEach{f->Text("${f.label}: ${e.values[f]?:"Missing"} · ${if(f in e.corrected)"User corrected"else e.source.suggestions[f.name].orEmpty()}");e.source.evidence[f.name].orEmpty().forEach{Text(it)}}}
-            Text("Refunds keep their printed sign. Confirm the signed expense amount; missing fields are not zero.")
-            Row{Checkbox(e.confirmed,{vm.confirmExpense(i,it)},enabled=enabled,modifier=Modifier.testTag("xlsx-confirm-expense-$i"));Text("I confirmed the signed amount, currency, corrections and missing fields.")}
-            RmeTextButton(onClick={vm.removeExpense(i)},enabled=enabled){Text("Remove receipt")}
+            val sourceKind = when (e.source.kind) {
+                "Manual entry" -> PrivacyR.string.receipt_book_manual
+                "Camera capture" -> PrivacyR.string.receipt_book_photo
+                "Verified image" -> PrivacyR.string.receipt_book_verified
+                else -> PrivacyR.string.receipt_uncertain
+            }
+            Text(stringResource(PrivacyR.string.receipt_book_source, i + 1, e.source.number, stringResource(sourceKind)),
+                style = MaterialTheme.typography.titleMedium)
+            RmeTextField(e.merchant,{vm.expense(i,e.copy(merchant=it.take(256)))},label={Text(stringResource(PrivacyR.string.receipt_book_merchant))},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-merchant-$i"))
+            RmeTextField(e.date,{vm.expense(i,e.copy(date=it.take(32)))},label={Text(stringResource(PrivacyR.string.receipt_book_date))},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-date-$i"))
+            RmeTextField(e.currency,{vm.expense(i,e.copy(currency=it.take(3)))},label={Text(stringResource(PrivacyR.string.receipt_book_currency))},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-currency-$i"))
+            RmeTextField(e.amount,{vm.expense(i,e.copy(amount=it.take(32)))},label={Text(stringResource(PrivacyR.string.receipt_book_amount))},enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-amount-$i"))
+            RmeTextField(e.tax,{vm.expense(i,e.copy(tax=it.take(32)))},label={Text(stringResource(PrivacyR.string.receipt_book_tax))},enabled=enabled,modifier=Modifier.fillMaxWidth())
+            RmeTextField(e.category,{vm.expense(i,e.copy(category=it.take(256)))},label={Text(stringResource(PrivacyR.string.receipt_book_category))},enabled=enabled,modifier=Modifier.fillMaxWidth())
+            RmeTextField(e.purpose,{vm.expense(i,e.copy(purpose=it.take(256)))},label={Text(stringResource(PrivacyR.string.receipt_book_purpose))},enabled=enabled,modifier=Modifier.fillMaxWidth())
+            RmeTextButton(onClick={expanded=if(expanded=="receipt-$i")null else "receipt-$i"},modifier=Modifier.testTag("xlsx-source-$i")){Text(stringResource(PrivacyR.string.receipt_book_show))}
+            if (expanded == "receipt-$i") {
+                Text(e.source.raw)
+                ReceiptField.entries.forEach { field ->
+                    // Only localize the known provenance prefix. Preserve the verbatim suffix
+                    // and the stable workbook serialization used by exports and backups.
+                    val original = e.source.suggestions[field.name].orEmpty()
+                    val hint = ReceiptHint.entries.firstOrNull { original.startsWith(it.workbookLabel + "; ") }
+                    val status = when {
+                        field in e.corrected -> stringResource(PrivacyR.string.receipt_book_corrected)
+                        hint != null -> stringResource(hint.labelRes) + original.removePrefix(hint.workbookLabel)
+                        else -> original
+                    }
+                    val value = e.values[field] ?: stringResource(PrivacyR.string.receipt_missing)
+                    Text(stringResource(PrivacyR.string.receipt_review_value, stringResource(field.labelRes), value))
+                    if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodyMedium)
+                    e.source.evidence[field.name].orEmpty().forEach { row ->
+                        Text(if (row.startsWith("Rows ")) stringResource(PrivacyR.string.receipt_book_rows) +
+                            " " + row.removePrefix("Rows ") else row)
+                    }
+                }
+            }
+            Text(stringResource(PrivacyR.string.receipt_book_sign))
+            Row{Checkbox(e.confirmed,{vm.confirmExpense(i,it)},enabled=enabled,modifier=Modifier.testTag("xlsx-confirm-expense-$i"));Text(stringResource(PrivacyR.string.receipt_book_confirm))}
+            RmeTextButton(onClick={vm.removeExpense(i)},enabled=enabled){Text(stringResource(PrivacyR.string.receipt_book_remove))}
         }
         if(book.expenses.isNotEmpty())item {
-            Text("Exact reviewed totals",style=MaterialTheme.typography.titleMedium)
-            runCatching{XlsxValues.totals(book)}.getOrNull()?.forEach{(c,v)->Text("${c.ifEmpty{"Unassigned currency"}}: ${v?.toPlainString()?:"Unavailable: amount/currency missing or unconfirmed"}")}
-            Text("Currencies are separate. Formulas cover fixed reviewed rows; changing currency or adding rows after export needs review/re-export. No exchange rates or tax rules are inferred.")
+            Text(stringResource(PrivacyR.string.receipt_book_totals),style=MaterialTheme.typography.titleMedium)
+            runCatching{XlsxValues.totals(book)}.getOrNull()?.forEach{(c,v)->Text("${c.ifEmpty{stringResource(PrivacyR.string.receipt_book_currency_missing)}}: ${v?.toPlainString()?:stringResource(PrivacyR.string.receipt_book_unavailable)}")}
+            Text(stringResource(PrivacyR.string.receipt_book_rules))
         }
-        book.problem()?.let{p->item{Text(p,color=MaterialTheme.colorScheme.error,modifier=Modifier.testTag("xlsx-problem"))}}
-        item{Row{Checkbox(vm.reviewed,vm::review,enabled=enabled,modifier=Modifier.testTag("xlsx-review"));Text("I reviewed worksheets, types, source evidence, missing values and totals.")}}
-        item{RmePrimaryButton(onClick=vm::generate,enabled=enabled&&vm.reviewed&&book.problem()==null&&vm.nameValid(),modifier=Modifier.fillMaxWidth().testTag("xlsx-generate")){Text("Generate reviewed XLSX")}}
-        if(vm.busy)item{Text("Working locally · ${vm.progress} worksheets",Modifier.testTag("xlsx-working"));RmeSecondaryButton(onClick=vm::cancelWork,modifier=Modifier.testTag("xlsx-cancel-work")){Text("Cancel")}}
-        vm.prepared?.let{p->item{Text("Frozen reviewed workbook · ${p.digest.second} bytes. Original source documents unchanged.",Modifier.testTag("xlsx-prepared"));RmeActionRow {RmePrimaryButton(onClick=save,enabled=enabled,modifier=Modifier.weight(1f).testTag("xlsx-save")){Text("Save separate XLSX")};RmeSecondaryButton(onClick=share,enabled=enabled,modifier=Modifier.weight(1f).testTag("xlsx-share")){Text("Share XLSX")}}}}
-        if(vm.prepared!=null&&queue!=null)item{RmeSecondaryButton(onClick=queue,enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-queue")){Text("Review frozen recipe job")}}
-        vm.message?.let{item{Text(it,Modifier.testTag("xlsx-message"))}}
-        item{RmeTextButton(onClick=vm::close,modifier=Modifier.fillMaxWidth().testTag("xlsx-close")){Text("Cancel workbook and discard draft")}}
+        book.problem()?.let{item{Text(stringResource(PrivacyR.string.receipt_book_problem),color=MaterialTheme.colorScheme.error,modifier=Modifier.testTag("xlsx-problem"))}}
+        item{Row{Checkbox(vm.reviewed,vm::review,enabled=enabled,modifier=Modifier.testTag("xlsx-review"));Text(stringResource(PrivacyR.string.receipt_book_review))}}
+        item{RmePrimaryButton(onClick=vm::generate,enabled=enabled&&vm.reviewed&&book.problem()==null&&vm.nameValid(),modifier=Modifier.fillMaxWidth().testTag("xlsx-generate")){Text(stringResource(PrivacyR.string.receipt_book_generate))}}
+        if(vm.busy)item{Text(stringResource(PrivacyR.string.receipt_book_working, vm.progress),Modifier.testTag("xlsx-working"));RmeSecondaryButton(onClick=vm::cancelWork,modifier=Modifier.testTag("xlsx-cancel-work")){Text(stringResource(PrivacyR.string.receipt_book_cancel))}}
+        vm.prepared?.let{p->item{Text(stringResource(PrivacyR.string.receipt_book_ready, p.digest.second),Modifier.testTag("xlsx-prepared"));RmeActionRow {RmePrimaryButton(onClick=save,enabled=enabled,modifier=Modifier.weight(1f).testTag("xlsx-save")){Text(stringResource(PrivacyR.string.receipt_book_save))};RmeSecondaryButton(onClick=share,enabled=enabled,modifier=Modifier.weight(1f).testTag("xlsx-share")){Text(stringResource(PrivacyR.string.receipt_book_share))}}}}
+        if(vm.prepared!=null&&queue!=null)item{RmeSecondaryButton(onClick=queue,enabled=enabled,modifier=Modifier.fillMaxWidth().testTag("xlsx-queue")){Text(stringResource(PrivacyR.string.receipt_book_queue))}}
+        vm.message?.let{item{Text(stringResource(it),Modifier.testTag("xlsx-message"))}}
+        item{RmeTextButton(onClick=vm::close,modifier=Modifier.fillMaxWidth().testTag("xlsx-close")){Text(stringResource(PrivacyR.string.receipt_book_discard))}}
     }
 }
