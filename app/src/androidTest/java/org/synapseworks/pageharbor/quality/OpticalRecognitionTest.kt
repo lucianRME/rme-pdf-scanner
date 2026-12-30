@@ -182,13 +182,11 @@ class OpticalRecognitionTest {
                 val document = engine.recognize(listOf(OcrPage { bytes.inputStream() })).pages.single()
                 Assert.assertNull(document.error)
                 for ((path, page) in listOf("receipt" to receipt, "document" to document)) {
-                    // Classify recognition failures without recording any OCR content.
                     if (index == 0) {
-                        val compact = page.text.replace(Regex("""[ \t]"""), "")
-                        val label = Regex("""(?im)^T[0O]TAL""").containsMatchIn(compact)
-                        val digits = "6.15" in compact
-                        val sameLine = Regex("""(?im)^T[0O]TAL6[.]15$""").containsMatchIn(compact)
-                        record("structure_${kind}_$path", "label=$label digits=$digits aligned=$sameLine")
+                        val fused = page.layout?.lines?.any { line ->
+                            line.elements.singleOrNull()?.text?.matches(Regex("""(?i)TOTAL[0-9]+[.,][0-9]{2}""")) == true
+                        }
+                        record("fused_${kind}_$path", fused.toString())
                     }
                     for (positioned in listOf(false, true)) {
                         val layout = if (positioned) requireNotNull(page.layout) else null
@@ -206,6 +204,32 @@ class OpticalRecognitionTest {
             }
         }
         Assert.assertEquals(0, unsafe)
+    }
+
+    @Test fun paymentSummaryControls() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("optics") == "yes")
+        val cases = listOf(
+            listOf("GROCERY", "VAT 2.37", "TOTAL18.72", "Cash 20.00") to "18.72",
+            listOf("MAGAZIN", "TVA 3,04", "T O TAL 19,04", "Numerar 20,00") to "19.04",
+            listOf("CAFE", "Tax 0.60", "TOTAL4.60", "Card 4.60") to "4.60",
+            listOf("STATION", "VAT 1.07", "TOTALVAT5.72", "Cash 10.00") to null,
+            listOf("PHARMACY", "VAT 1.23", "TOTAL6.40", "Cash 10.00", "Amount due 7.30") to null,
+            listOf("MARKET", "VAT 1.14", "TOTAL7.6", "Cash 10.00") to null,
+        )
+        for ((i, example) in cases.withIndex()) {
+            val (lines, expected) = example
+            val bytes = render(lines, if (i % 2 == 0) 58f else 76f, DocumentFilter.ORIGINAL,
+                font = if (i % 3 == 0) Typeface.SERIF else Typeface.SANS_SERIF)
+            val page = requireNotNull(CardRecognition.recognizePrintedPage({ bytes.inputStream() }))
+            val result = requireNotNull(ReceiptParser.parse(page.text, page.layout))
+            val total = result.draft().normalized(ReceiptRules())?.get(ReceiptField.TOTAL)
+            record("control_$i", when {
+                total == null -> if (expected == null) "withheld" else "missing"
+                total == expected -> "correct"
+                else -> "incorrect"
+            })
+            Assert.assertTrue("Unsafe optical control $i", total == null || total == expected)
+        }
     }
 
     private fun roundTrip(bytes: ByteArray): ByteArray {

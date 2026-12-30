@@ -74,4 +74,30 @@ class PayableEvidenceTest {
         assertNull(read(110f,true))
         assertNull(read(145f,false))
     }
+
+    @Test fun fusedPayableRequiresAnExactDecimalWithinASupportedPaymentSummary() {
+        assertEquals("18.37", total("Grocer\nVAT 3.19\nTOTAL18.37\nCash 20.00"))
+        assertEquals("18.37", total("Grocer\n\nVAT 3.19\n\nTOTAL18.37\n \nCash 20.00"))
+        assertNull(total("VAT 3.19\nOther item\nTOTAL18.37\nCash 20.00"))
+        assertNull(total("VAT 3.19\nTOTAL18.37\nRefund 4.00\nCash 20.00"))
+        assertNull(total("VAT 3.19\nTOTAL18.37\nCash 20.00\nTOTAL19.37"))
+        assertEquals("94.20", total("Farmacie\nTVA 7,77\nTotal94,20\nNumerar 100,00"))
+        assertEquals("3.55", total("TAX 0.55\nTOTAL3.55\nCard 3.55"))
+        assertNull(total("TOTAL18.37"))
+        assertEquals("-18.37", total("TOTAL-18.37"))
+        assertNull(total("VAT 3.19\nTOTAL18.37"))
+        assertNull(total("Refund\nTOTAL18.37\nCash 20.00"))
+        assertNull(total("VAT 3.19\nTOTAL18.37\nCash 10.00"))
+        assertNull(total("VAT 3.19\nTOTAL18.37\nCard 20.00"))
+        assertNull(total("VAT 3.19 EUR\nTOTAL18.37\nCash 20.00 USD"))
+        assertNull(total("VAT 3.19\nTOTAL18.37\nCash 20.00\nAMOUNT DUE 15.18"))
+        assertNull(total("TOTAL 22.00\nVAT 3.19\nTOTAL18.37\nCash 20.00"))
+        assertNull(total("VAT 3.19\nTOTAL18.37\nCash 20.00\nChange 2.00"))
+        for (row in listOf("TOTALVAT3.19", "TOTALTVA3.19", "SUBTOTAL18.37", "TOTAL EX VAT18.37",
+                "TOTAL excl. tax18.37", "TOTAL18.37 cleaner", "ITEM TOTAL18.37", "TOTAL18.37 12.22",
+                "TOTAL18.3", "TOTAL18.3T", "TOTAL18, 37", "TOTAL18.377", "TOTAL018.37", "TOTAL18",
+                "TOTAL--18.37", "TOTAL 18.37 EUR USD", "PREVIOUS TOTAL18.37", "DISCOUNT TOTAL18.37")) {
+            assertNull(row, total("VAT 3.19\n$row\nCash 20.00"))
+        }
+    }
 }

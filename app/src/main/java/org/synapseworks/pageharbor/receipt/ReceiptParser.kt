@@ -33,6 +33,10 @@ internal object ReceiptParser {
         ReceiptField.TENDER to """card(?:\s+bancar)?|(?:credit|debit)\s+card|visa\s+debit|contactless""",
         ReceiptField.TOTAL to """grand\s+$TOTAL_TOKEN|balance\s+due|gesamt|totale|$TOTAL_TOKEN(?:\s+(?:due|ttc|inc\.?\s+vat|cu\s+tva|de\s+plat[ăa]))?|amount\s+(?:due|payable)|(?:sum[ăa]\s+)?de\s+plat[ăa]""",
     ).map { (field, label) -> field to Regex("^(?:$label)\\b\\s*:?\\s*", RegexOption.IGNORE_CASE) }
+    // A word boundary can disappear inside one OCR element. Never split arbitrary
+    // words or repair digits. Only a complete decimal in a payment summary qualifies.
+    private val fusedTotal = Regex("""TOTAL((?:0|[1-9][0-9]{0,8})[.,][0-9]{2})""", RegexOption.IGNORE_CASE)
+    private val cashLabel = Regex("""^(?:cash|numerar)\b""", RegexOption.IGNORE_CASE)
     private val merchantLabel = Regex("^(merchant|store|comerciant|magazin)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
     // Fold accents on known label tokens only. Never transliterate the evidence or monetary digits.
     private val labelWord = Regex("""[\p{L}\p{M}]+""")
@@ -148,6 +152,17 @@ internal object ReceiptParser {
         if(definite.size==1 && definite.single() in setOf("USD","CAD","AUD")) {
             for(i in currencyCandidates.indices) if(currencyCandidates[i].raw=="$") currencyCandidates[i]=currencyCandidates[i].copy(normalized=definite.single())
         }
+        val fused = rows.mapIndexedNotNull { index, row ->
+            fusedTotal.matchEntire(row.text.trim())?.let { index to it.groupValues[1] }
+        }
+        // Never let an earlier or later fused row hide a conflicting payable.
+        val explicit = candidates.getValue(ReceiptField.TOTAL).isNotEmpty()
+        for ((index, value) in fused) {
+            if (explicit || (fused.size == 1 && overflow.isEmpty() &&
+                    supportsFusedTotal(rows, index, value, candidates, rules))) {
+                add(ReceiptField.TOTAL, value, rows[index])
+            }
+        }
         val fields = candidates.mapValues { (f,list) ->
             val normalized = list.map { it.normalized }.distinct()
             val good = f !in overflow && normalized.size == 1 && normalized[0] != null
@@ -158,5 +173,34 @@ internal object ReceiptParser {
                     else -> "Label/format suggestion — verify" })
         }
         return ReceiptExtraction(text,rows,fields)
+    }
+
+    private fun supportsFusedTotal(
+        rows: List<ReceiptRow>, index: Int, raw: String,
+        candidates: Map<ReceiptField, List<ReceiptCandidate>>, rules: ReceiptRules,
+    ): Boolean {
+        val tax = candidates.getValue(ReceiptField.TAX).singleOrNull() ?: return false
+        val tender = candidates.getValue(ReceiptField.TENDER).singleOrNull() ?: return false
+        // The text recognizer inserts empty lines between blocks. Skip only
+        // those separators, without joining any label to a different amount row.
+        val before = rows.subList(0, index).lastOrNull { it.text.isNotBlank() }
+        val after = rows.subList(index + 1, rows.size).firstOrNull { it.text.isNotBlank() } ?: return false
+        if (tax.rows.single() != before || tender.rows.single() != after) return false
+        val currencies = candidates.getValue(ReceiptField.CURRENCY).map { it.normalized }.distinct()
+        if (null in currencies || currencies.size > 1) return false
+        if (candidates.getValue(ReceiptField.REFUND).isNotEmpty() ||
+            candidates.getValue(ReceiptField.DISCOUNT).isNotEmpty()) return false
+        val amount = ReceiptValues.amount(raw, rules.decimals) ?: return false
+        val total = amount.toBigDecimal()
+        val vat = tax.normalized?.toBigDecimal() ?: return false
+        val paid = tender.normalized?.toBigDecimal() ?: return false
+        if (vat.signum() <= 0 || vat >= total || paid < total) return false
+        if (paid > total && !cashLabel.containsMatchIn(after.text.trim())) return false
+        val summary = mutableMapOf(ReceiptField.TOTAL to amount)
+        for (field in listOf(ReceiptField.TAX, ReceiptField.SUBTOTAL, ReceiptField.CHANGE, ReceiptField.TENDER)) {
+            val values = candidates.getValue(field)
+            if (values.isNotEmpty()) summary[field] = values.singleOrNull()?.normalized ?: return false
+        }
+        return ReceiptValues.warnings(summary).isEmpty()
     }
 }
