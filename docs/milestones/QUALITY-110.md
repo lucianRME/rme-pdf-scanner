@@ -138,3 +138,16 @@ The normal and searchable paths reuse the existing PDFBox writer and platform de
 The recognizer uses the existing local engine, bounded region decoder and Document Cleanup. A page with at most two lines can receive one extra recognition after a stroke check. This retry requires more than a 128 MiB heap and sufficient headroom. It cannot change the image or rewrite a retained line. A new line association is not independent confirmation of the digits. Compare amounts, punctuation, accents and reading order with the original, especially for small print and mixed scripts.
 
 No new permission, library, network service, model, database migration or retention policy. Human first-use, spoken feedback and physical camera acceptance are separate from synthetic workflow verification.
+
+### Adaptive review, directed saving and receipt language
+
+For the pass after 74d6000b keep 1.10.0 (27) open for owner review. Use an isolated install, an injected synthetic page and denied camera access. Keep captures, installation details, comparisons and release artifacts private.
+
+| Setup and action | Observable result | Regression coverage |
+|---|---|---|
+| From ready Home choose Scan, trigger the simulated shutter, choose Save to RME and confirm the suggested name. Repeat with Cancel, a custom name and an existing append target. | Four activations for a new original. Dismissing naming retains the capture. The confirmed source remains byte-identical and editable. Append and batch use their explicit review paths. | ContinuousCaptureActivityTest |
+| Enter manual adjustment with a portrait page, a landscape page, long receipts and small originals. Drag a midpoint, recreate the activity, reset, nudge and preview. | The picture and handles share a fixed frame. Moving a side preserves its slope and opposite vertices. No changes are published until apply. Verify the resulting page against source marks. | CropHandleTest, CropWorkspaceTest, ContinuousCaptureActivityTest, CurvatureActivityTest |
+| Use English and Romanian with TalkBack, large text, narrow landscape and three-button navigation. | Each corner has four directional actions, each side has two. The independent action pane leaves the full sheet visible. Check spoken feedback and reach separately with a person. | LibraryUiTest, CaptureIntentAccessibilityTest, manual review |
+| Read a synthetic receipt, inspect the original amount, enter an invalid value, correct it and inspect the reviewed expense. | Localized labels, evidence and errors preserve the recognized text and explicit correction. Workbook evidence retains its existing serialization. | ReceiptActivityTest, ReceiptParserTest, XlsxReviewActivityTest, test_capture_review_strings.py |
+
+The review path uses the existing capture token, session lease, naming dialog and library publication logic. Export PDF and Share PDF remain explicit Android actions. The existing user-configured copy preference still applies. Manual adjustments belong to the in-memory crop review and are cleared with its owner. No change to storage schema, permissions, model delivery, image processing or network access.
