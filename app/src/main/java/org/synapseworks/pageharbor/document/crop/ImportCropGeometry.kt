@@ -85,7 +85,12 @@ internal object ImportCropDetector {
         val lower = background + maxOf(12, contrast / 6)
         val component = largestRegion(light, width, height, threshold, checkActive, bridge = false)
         val primary = component?.let { outline(it, width, height, strict = weak, light, minOf(paper - 45, threshold)) }
-        if (primary != null && (weak || !hasShadedEdge(primary, light, width, height, lower))) return primary
+        if (primary != null && (weak || !hasShadedEdge(primary, light, width, height, lower))) {
+            if (!weak && (0 until threshold).all { center[it] == 0 } &&
+                hasCompetingInnerEdges(primary, light, width, height, threshold)
+            ) return null
+            return primary
+        }
 
         // Retry only for printed sheets. A shallow shadow can separate part of the sheet
         // from the bright mask. Full-width receipt rules can split it into many regions.
@@ -224,6 +229,34 @@ internal object ImportCropDetector {
         return crop
     }
 
+    // A broad light mat and a brighter inset can merge into one component.
+    // With no dark print in the centre, prefer review over choosing the mat.
+    // Require a second rise on at least three sides to allow directional shade.
+    private fun hasCompetingInnerEdges(crop: PageCrop, light: ByteArray, width: Int, height: Int, threshold: Int): Boolean {
+        val cx = crop.corners.sumOf { it.x.toDouble() }.toFloat() / 4
+        val cy = crop.corners.sumOf { it.y.toDouble() }.toFloat() / 4
+        fun secondRise(x: Float, y: Float): Boolean {
+            var previous = -1
+            for (step in 1..8) {
+                val px = ((x + (cx - x) * step / 16) * (width - 1)).roundToInt()
+                val py = ((y + (cy - y) * step / 16) * (height - 1)).roundToInt()
+                val value = light[py * width + px].toInt() and 255
+                // A dark stroke inside the page can also have a bright trailing edge.
+                if (value < threshold || value < previous - 45) return false
+                if (previous >= 0 && value > previous + 45) return true
+                previous = value
+            }
+            return false
+        }
+        return crop.corners.indices.count { i ->
+            val a = crop.corners[i]
+            val b = crop.corners[(i + 1) % 4]
+            (1..3).count { part ->
+                secondRise(a.x + (b.x - a.x) * part / 4, a.y + (b.y - a.y) * part / 4)
+            } >= 2
+        } >= 3
+    }
+
     private fun hasShadedEdge(crop: PageCrop, light: ByteArray, width: Int, height: Int, lower: Int): Boolean {
         // Probe just outside fitted sides. A continuous lighter band may be the shaded
         // part of this page, so do not crop it off at an internal illumination boundary.
@@ -284,7 +317,8 @@ internal object ImportCropDetector {
         var third = 0
         // Dark print is absent from the flood fill. Require at least 75% bright
         // coverage of the minimum page, then check its actual outline after fitting.
-        val minimumArea = if (bridge) width * height * 9 / 100 else width * height * 3 / 16
+        val printedMinimumArea = width * height * 9 / 100
+        val minimumArea = if (bridge) printedMinimumArea else width * height * 3 / 16
         val minimumLeaf = if (bridge) minimumArea / 2 else minimumArea
         for (start in bright.indices) {
             if (start % 8192 == 0) checkActive()
@@ -325,14 +359,21 @@ internal object ImportCropDetector {
             }
         }
         val page = largest ?: return null
-        if (runnerUp * 2 < page.size) return page.takeIf { it.size >= minimumArea }
+        val dominant = runnerUp * 2 < page.size
+        // A narrower leaf can still be a complete printed page. Ignore small
+        // islands and unrelated highlights outside the dominant page's rows.
+        if (dominant && runnerUp < printedMinimumArea) return page.takeIf { it.size >= minimumArea }
+        if (!dominant && !bridge) return null
+        val other = Region(queue, runnerStart, runnerUp)
+        val binding = bindingBetween(page, other, width, height, checkActive)
+        if (dominant && binding == Binding.UNRELATED) return page.takeIf { it.size >= minimumArea }
         // Never select just one of two plausible leaves. On the strict retry
         // only, check for a narrow, continuous binding before fitting both.
         // The third panel of a foldout can be much smaller than the other
         // two. Ignore isolated specks only, up to a single line of pixels.
-        if (!bridge || third >= minOf(width, height) || page.size + runnerUp < minimumArea) return null
-        val other = Region(queue, runnerStart, runnerUp)
-        if (!shareBinding(page, other, width, height, checkActive)) return null
+        if (!bridge || binding != Binding.NARROW || third >= minOf(width, height) ||
+            page.size + runnerUp < minimumArea
+        ) return null
         val first = if (page.start < other.start) page else other
         val last = if (first === page) other else page
         // Compact across intervening specks. Only this queue is modified.
@@ -342,7 +383,9 @@ internal object ImportCropDetector {
         return Region(queue, first.start, first.size + last.size)
     }
 
-    private fun shareBinding(a: Region, b: Region, width: Int, height: Int, checkActive: () -> Unit): Boolean {
+    private enum class Binding { UNRELATED, SEPARATED, NARROW }
+
+    private fun bindingBetween(a: Region, b: Region, width: Int, height: Int, checkActive: () -> Unit): Binding {
         fun spans(r: Region): Pair<IntArray, IntArray> {
             val left = IntArray(height) { width }
             val right = IntArray(height) { -1 }
@@ -358,6 +401,7 @@ internal object ImportCropDetector {
         val (al, ar) = spans(a)
         val (bl, br) = spans(b)
         var covered = 0
+        var sideBySide = 0
         var adjacent = 0
         for (y in 0 until height) {
             if (ar[y] < 0 && br[y] < 0) continue
@@ -365,9 +409,14 @@ internal object ImportCropDetector {
             if (ar[y] < 0 || br[y] < 0) continue
             val span = maxOf(ar[y], br[y]) - minOf(al[y], bl[y]) + 1
             val gap = maxOf(al[y] - br[y], bl[y] - ar[y]) - 1
+            if (gap > 0) sideBySide++
             if (gap in 1..maxOf(2, span / 30)) adjacent++
         }
-        return adjacent * 5 >= covered * 4
+        return when {
+            adjacent * 5 >= covered * 4 -> Binding.NARROW
+            sideBySide * 5 >= covered * 4 -> Binding.SEPARATED
+            else -> Binding.UNRELATED
+        }
     }
 
     private fun supportedMiddle(first: IntArray, last: IntArray, depth: Int, strict: Boolean): IntRange? {
