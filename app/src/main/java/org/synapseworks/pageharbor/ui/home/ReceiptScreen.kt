@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -55,27 +57,55 @@ import org.synapseworks.pageharbor.document.capture.CameraAccess
             return@Surface
         }
         LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp).testTag("receipt-list"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item(key = "receipt-item-1") { Text("Extract receipt", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() }) }
-            item(key = "receipt-item-2") { Text("On-device Latin OCR suggests receipt fields. Verify every value against the printed receipt. Uncertain and missing values need review. Text stays inert; images, OCR and drafts stay temporary.") }
+            item(key = "receipt-item-1") { Text(stringResource(PrivacyR.string.receipt_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() }) }
+            item(key = "receipt-item-2") { Text(stringResource(PrivacyR.string.receipt_intro)) }
             if (!allowed && s.phase in setOf(ReceiptPhase.CAMERA, ReceiptPhase.PAUSED)) {
                 item(key = "camera-settings") { CameraPermissionSettings() }
             }
             when(s.phase) {
                 ReceiptPhase.CAMERA, ReceiptPhase.CAPTURING -> {
-                    item(key = "receipt-item-4") { RmePrimaryButton(onClick = { allowCamera(s.owner, s.epoch) }, modifier = Modifier.fillMaxWidth().testTag("receipt-permission")) { Text("Allow camera") } }
+                    item(key = "receipt-item-4") { RmePrimaryButton(onClick = { allowCamera(s.owner, s.epoch) }, modifier = Modifier.fillMaxWidth().testTag("receipt-permission")) { Text(stringResource(PrivacyR.string.continuous_allow)) } }
                 }
-                ReceiptPhase.PAUSED -> item(key = "receipt-item-6") { RmePrimaryButton(onClick = model::reset, modifier = Modifier.fillMaxWidth().testTag("receipt-retry")) { Text("Resume camera") } }
-                ReceiptPhase.PICKER -> item(key = "receipt-item-7") { Text("Waiting for image selection…", Modifier.testTag("receipt-waiting")) }
-                ReceiptPhase.OCR -> item(key = "receipt-item-8") { Text("Recognizing receipt…", Modifier.testTag("receipt-working").semantics { liveRegion = LiveRegionMode.Polite }) }
+                ReceiptPhase.PAUSED -> item(key = "receipt-item-6") { RmePrimaryButton(onClick = model::reset, modifier = Modifier.fillMaxWidth().testTag("receipt-retry")) { Text(stringResource(PrivacyR.string.continuous_resume)) } }
+                ReceiptPhase.PICKER -> item(key = "receipt-item-7") { Text(stringResource(PrivacyR.string.receipt_wait), Modifier.testTag("receipt-waiting")) }
+                ReceiptPhase.OCR -> item(key = "receipt-item-8") { Text(stringResource(PrivacyR.string.receipt_reading), Modifier.testTag("receipt-working").semantics { liveRegion = LiveRegionMode.Polite }) }
                 ReceiptPhase.EDIT, ReceiptPhase.REVIEW -> {
                     val reviewing = s.phase == ReceiptPhase.REVIEW
                     item(key="formats") {
-                        Text("Dates: strict YYYY-MM-DD or slash day/month/year. AUTO leaves ambiguous slash dates blank. Amounts: up to 9 integral and exactly 2 decimal digits (integers accepted); no rounding. Currencies: EUR/USD/GBP/CAD/AUD/RON/CHF; bare $ is uncertain.")
+                        Text(stringResource(PrivacyR.string.receipt_formats))
                     }
                     if(!reviewing) {
-                        item(key="date-rule") { RmeSecondaryButton(onClick={ model.rules(s.owner,s.epoch,s.rules.copy(dates=ReceiptDateOrder.entries[(s.rules.dates.ordinal+1)%3])) },modifier=Modifier.fillMaxWidth().testTag("receipt-date-rule")) { Text("Date order: ${s.rules.dates} (change)") } }
-                        item(key="decimal-rule") { RmeSecondaryButton(onClick={ model.rules(s.owner,s.epoch,s.rules.copy(decimals=ReceiptDecimal.entries[(s.rules.decimals.ordinal+1)%3])) },modifier=Modifier.fillMaxWidth().testTag("receipt-decimal-rule")) { Text("Decimal separator: ${s.rules.decimals} (change)") } }
-                    } else item(key="review-heading") { Text("Reviewed receipt — temporary",Modifier.testTag("receipt-reviewed"),style=MaterialTheme.typography.titleMedium) }
+                        item(key = "date-rule") {
+                            val current = s.rules.dates
+                            val label = when (current) {
+                                ReceiptDateOrder.AUTO -> PrivacyR.string.receipt_auto
+                                ReceiptDateOrder.DMY -> PrivacyR.string.receipt_day_first
+                                ReceiptDateOrder.MDY -> PrivacyR.string.receipt_month_first
+                            }
+                            RmeSecondaryButton(
+                                onClick = {
+                                    val next = ReceiptDateOrder.entries[(current.ordinal + 1) % ReceiptDateOrder.entries.size]
+                                    model.rules(s.owner, s.epoch, s.rules.copy(dates = next))
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("receipt-date-rule"),
+                            ) { Text(stringResource(PrivacyR.string.receipt_date_order, stringResource(label))) }
+                        }
+                        item(key = "decimal-rule") {
+                            val current = s.rules.decimals
+                            val label = when (current) {
+                                ReceiptDecimal.AUTO -> PrivacyR.string.receipt_auto
+                                ReceiptDecimal.DOT -> PrivacyR.string.receipt_dot
+                                ReceiptDecimal.COMMA -> PrivacyR.string.receipt_comma
+                            }
+                            RmeSecondaryButton(
+                                onClick = {
+                                    val next = ReceiptDecimal.entries[(current.ordinal + 1) % ReceiptDecimal.entries.size]
+                                    model.rules(s.owner, s.epoch, s.rules.copy(decimals = next))
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("receipt-decimal-rule"),
+                            ) { Text(stringResource(PrivacyR.string.receipt_decimal, stringResource(label))) }
+                        }
+                    } else item(key="review-heading") { Text(stringResource(PrivacyR.string.receipt_reviewed),Modifier.testTag("receipt-reviewed"),style=MaterialTheme.typography.titleMedium) }
                     for(field in ReceiptField.entries) {
                         val raw = s.draft.values[field].orEmpty()
                         val normalized = ReceiptValues.normalize(field,raw,s.rules)
@@ -98,20 +128,20 @@ import org.synapseworks.pageharbor.document.capture.CameraAccess
                     }
                     val values = if(reviewing) s.reviewed else s.draft.normalized(s.rules)
                     values?.let { ReceiptValues.warnings(it) }?.forEachIndexed { index,warning -> item(key="warning-$index") { Text(warning,Modifier.testTag("receipt-warning"),color=MaterialTheme.colorScheme.error) } }
-                    item(key="source-toggle") { RmeTextButton(onClick={showSource=!showSource},modifier=Modifier.testTag("receipt-source-toggle")) { Text("Review original recognized text") } }
+                    item(key="source-toggle") { RmeTextButton(onClick={showSource=!showSource},modifier=Modifier.testTag("receipt-source-toggle")) { Text(stringResource(PrivacyR.string.receipt_source)) } }
                     if(showSource) item(key="source") { Text(cardDisplay(s.extraction?.source.orEmpty()),Modifier.testTag("receipt-source")) }
                     if(reviewing) {
-                        item(key="review-notice") { Text("Check missing fields, source evidence and corrections. This reviewed result stays temporary. No original image is saved here. A separate reviewed workbook export is available. Back discards this receipt review.") }
-                        if(workbook!=null)item(key="workbook"){RmePrimaryButton(onClick=workbook,modifier=Modifier.fillMaxWidth().testTag("receipt-workbook")){Text("Export reviewed workbook")}}
-                        item(key="correct") { RmeSecondaryButton(onClick=model::correct,modifier=Modifier.fillMaxWidth().testTag("receipt-correct")) { Text("Correct fields") } }
-                    } else item(key="review") { RmePrimaryButton(onClick={model.review(s.owner,s.epoch)},modifier=Modifier.fillMaxWidth().testTag("receipt-review")) { Text("Review receipt") } }
+                        item(key="review-notice") { Text(stringResource(PrivacyR.string.receipt_notice)) }
+                        if(workbook!=null)item(key="workbook"){RmePrimaryButton(onClick=workbook,modifier=Modifier.fillMaxWidth().testTag("receipt-workbook")){Text(stringResource(PrivacyR.string.receipt_export))}}
+                        item(key="correct") { RmeSecondaryButton(onClick=model::correct,modifier=Modifier.fillMaxWidth().testTag("receipt-correct")) { Text(stringResource(PrivacyR.string.receipt_edit)) } }
+                    } else item(key="review") { RmePrimaryButton(onClick={model.review(s.owner,s.epoch)},modifier=Modifier.fillMaxWidth().testTag("receipt-review")) { Text(stringResource(PrivacyR.string.receipt_review)) } }
                 }
             }
             s.problem?.let { problem -> item(key="problem") { Text(problem,Modifier.testTag("receipt-error"),color=MaterialTheme.colorScheme.error) } }
-            if(s.phase in setOf(ReceiptPhase.CAMERA,ReceiptPhase.PAUSED)) item(key="manual") { RmeSecondaryButton(onClick=model::manual,modifier=Modifier.fillMaxWidth().testTag("receipt-manual")) { Text("Enter fields manually") } }
-            if(s.phase !in setOf(ReceiptPhase.CAPTURING,ReceiptPhase.OCR,ReceiptPhase.PICKER)) item(key="image") { RmeSecondaryButton(onClick={chooseImage(s.owner,s.epoch)},modifier=Modifier.fillMaxWidth().testTag("receipt-image")) { Text("Choose receipt image") } }
-            if(s.phase in setOf(ReceiptPhase.EDIT,ReceiptPhase.REVIEW)) item(key="rescan") { RmeSecondaryButton(onClick=model::reset,modifier=Modifier.fillMaxWidth().testTag("receipt-recapture")) { Text("Discard and scan again") } }
-            item(key="close") { RmeTextButton(onClick=dismiss,modifier=Modifier.fillMaxWidth().testTag("receipt-close")) { Text("Back to library") } }
+            if(s.phase in setOf(ReceiptPhase.CAMERA,ReceiptPhase.PAUSED)) item(key="manual") { RmeSecondaryButton(onClick=model::manual,modifier=Modifier.fillMaxWidth().testTag("receipt-manual")) { Text(stringResource(PrivacyR.string.receipt_enter)) } }
+            if(s.phase !in setOf(ReceiptPhase.CAPTURING,ReceiptPhase.OCR,ReceiptPhase.PICKER)) item(key="image") { RmeSecondaryButton(onClick={chooseImage(s.owner,s.epoch)},modifier=Modifier.fillMaxWidth().testTag("receipt-image")) { Text(stringResource(PrivacyR.string.receipt_choose)) } }
+            if(s.phase in setOf(ReceiptPhase.EDIT,ReceiptPhase.REVIEW)) item(key="rescan") { RmeSecondaryButton(onClick=model::reset,modifier=Modifier.fillMaxWidth().testTag("receipt-recapture")) { Text(stringResource(PrivacyR.string.receipt_retake)) } }
+            item(key="close") { RmeTextButton(onClick=dismiss,modifier=Modifier.fillMaxWidth().testTag("receipt-close")) { Text(stringResource(PrivacyR.string.receipt_close)) } }
         }
     }
 }

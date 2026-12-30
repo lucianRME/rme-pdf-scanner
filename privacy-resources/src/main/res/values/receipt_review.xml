@@ -1,0 +1,24 @@
+<resources>
+    <string name="receipt_intro">Check each suggestion against the receipt. Recognition runs on this device. The image, text and draft are temporary.</string>
+    <string name="receipt_formats">Use YYYY-MM-DD or a date with slashes. Choose the order for ambiguous dates. Enter up to nine digits and either zero or two decimals. Use EUR, USD, GBP, CAD, AUD, RON or CHF.</string>
+    <string name="receipt_day_first">Day / month / year</string>
+    <string name="receipt_month_first">Month / day / year</string>
+    <string name="receipt_dot">Point</string>
+    <string name="receipt_comma">Comma</string>
+    <string name="receipt_auto">Automatic</string>
+    <string name="receipt_date_order">Date order · %1$s</string>
+    <string name="receipt_decimal">Decimal separator · %1$s</string>
+    <string name="receipt_title">Extract receipt</string>
+    <string name="receipt_edit">Correct fields</string>
+    <string name="receipt_review">Review receipt</string>
+    <string name="receipt_choose">Choose receipt image</string>
+    <string name="receipt_enter">Enter fields manually</string>
+    <string name="receipt_reading">Recognizing receipt…</string>
+    <string name="receipt_wait">Waiting for image selection…</string>
+    <string name="receipt_retake">Discard and scan again</string>
+    <string name="receipt_close">Back to library</string>
+    <string name="receipt_reviewed">Reviewed receipt · Temporary</string>
+    <string name="receipt_notice">Check each correction and missing field. Export a reviewed workbook to keep these values. Back returns to editing.</string>
+    <string name="receipt_export">Export reviewed workbook</string>
+    <string name="receipt_source">Review original recognized text</string>
+</resources>

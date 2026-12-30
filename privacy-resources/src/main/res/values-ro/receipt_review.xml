@@ -1,0 +1,24 @@
+<resources>
+    <string name="receipt_intro">Verifică fiecare sugestie pe bon. Recunoașterea are loc pe dispozitiv. Imaginea, textul și ciorna sunt temporare.</string>
+    <string name="receipt_formats">Folosește AAAA-LL-ZZ sau o dată cu bare oblice. Alege ordinea pentru date ambigue. Introdu cel mult nouă cifre și fie zero, fie două zecimale. Folosește EUR, USD, GBP, CAD, AUD, RON sau CHF.</string>
+    <string name="receipt_day_first">Zi / lună / an</string>
+    <string name="receipt_month_first">Lună / zi / an</string>
+    <string name="receipt_dot">Punct</string>
+    <string name="receipt_comma">Virgulă</string>
+    <string name="receipt_auto">Automat</string>
+    <string name="receipt_date_order">Ordinea datei · %1$s</string>
+    <string name="receipt_decimal">Separator zecimal · %1$s</string>
+    <string name="receipt_title">Extrage datele bonului</string>
+    <string name="receipt_edit">Corectează câmpurile</string>
+    <string name="receipt_review">Verifică bonul</string>
+    <string name="receipt_choose">Alege imaginea bonului</string>
+    <string name="receipt_enter">Introdu datele manual</string>
+    <string name="receipt_reading">Se citește bonul…</string>
+    <string name="receipt_wait">Se așteaptă alegerea imaginii…</string>
+    <string name="receipt_retake">Renunță și scanează din nou</string>
+    <string name="receipt_close">Înapoi la bibliotecă</string>
+    <string name="receipt_reviewed">Bon verificat · Temporar</string>
+    <string name="receipt_notice">Verifică datele corectate și câmpurile lipsă. Exportă un registru de calcul pentru a păstra valorile. Înapoi revine la editare.</string>
+    <string name="receipt_export">Exportă registrul verificat</string>
+    <string name="receipt_source">Verifică textul recunoscut inițial</string>
+</resources>
