@@ -62,6 +62,7 @@ import java.security.SecureRandom
 import java.util.UUID
 import org.synapseworks.pageharbor.BuildConfig
 import org.synapseworks.pageharbor.R
+import org.synapseworks.pageharbor.privacy.R as PrivacyR
 import org.synapseworks.pageharbor.backup.format.*
 import org.synapseworks.pageharbor.library.LibraryDatabase
 import org.synapseworks.pageharbor.ocr.MlKitOcrEngine
@@ -415,13 +416,14 @@ class M04R8SmokeInstrumentation : Instrumentation() {
                 check(model.state!!.reviewed!![org.synapseworks.pageharbor.receipt.ReceiptField.TOTAL]=="13.20")
                 check(model.state!!.extraction!!.fields.getValue(org.synapseworks.pageharbor.receipt.ReceiptField.TOTAL).candidates.single().raw=="12.00") }
             receiptSmokeStage="review-presentation"
+            val reviewHeading = activity.getString(PrivacyR.string.receipt_reviewed)
             // The review heading is above the fields. Scrolling forward while
             // the edit form is recomposing can move the heading out of view.
             waitForIdleSync()
             uiAutomation.waitForIdle(100, 5000)
             waitFor {
                 val heading = tools.node {
-                    it.isVisibleToUser && it.text?.toString() == "Reviewed receipt — temporary"
+                    it.isVisibleToUser && it.text?.toString() == reviewHeading
                 }
                 if (heading == null) {
                     tools.node { it.isVisibleToUser && it.isScrollable }
