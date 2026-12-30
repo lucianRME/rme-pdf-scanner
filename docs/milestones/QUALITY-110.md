@@ -1,6 +1,8 @@
 # RME PDF Scanner 1.10.0 quality plan
 
-Local candidate, version code 27 provisional. Baseline 1.9.2 plus the documentation and SourceForge checksum changes through fd509d8a. The release preserves the existing scanner modes, storage model, permissions and distribution boundaries.
+Version 1.10.0 (27) was released on GitHub on 30 December 2026. Its application source matches the qualified revision 40403930. Google Play review is separate. The individual review checkpoints below describe the development history. See the [release notes](../releases/v1.10.0.md).
+
+Baseline 1.9.2 plus the documentation and SourceForge checksum changes through fd509d8a. The release preserves the existing scanner modes, storage model, permissions and distribution boundaries.
 
 ## Acceptance and regression map
 
@@ -39,7 +41,7 @@ Use an empty, disposable, userdebug API 34 emulator with snapshots disabled, vir
 2. After `pre`, stop only this disposable emulator abruptly, without a guest sync or a snapshot. Boot the same disk image. Collect `restarted` before launching the app and `reopened` after launching it. Run `python3 tools/quality/check_save_restart.py PRIVATE_DIRECTORY`. A surviving unsynced control makes a pass weaker evidence of cache loss. Compare with the previous build.
 3. Separately run the writer test on the oldest supported API and a 16 KiB runtime. The app syncs page and source files, requests sync for optional thumbnails, persists the revision directories before handing off to Room and requests FULL synchronous writes on database open. The schema and file format are unchanged. Check write latency on representative storage. Emulator exit does not simulate all physical power failure modes.
 
-## Remaining work
+## Follow-up validation
 
 Prioritize physical camera and reader checks, matched performance runs, accessible operation by touch, large documents under memory pressure and independent upgrade and Play delivery validation. Retest scanner-provider behavior separately from native image processing. Keep unresolved device reports open until reproducible. Validate Play edge-to-edge diagnostics on the delivered build. Do not suppress dependency warnings to change the result.
 
@@ -123,7 +125,7 @@ The regional decoder is limited to JPEGs with a known size up to 8 MiB, a long s
 
 ### Single-page review, reversible PDF storage and selective recognition
 
-Keep 1.10.0 (27) open for owner review. The reference for this iteration is 3411efe9. Use generated documents, archived synthetic inputs and a test capture backend with camera access denied. Keep visual evidence and comparison files private.
+The reference for this iteration was 3411efe9. Use generated documents, archived synthetic inputs and a test capture backend with camera access denied. Keep visual evidence and comparison files private.
 
 | Setup and action | Observable result | Regression coverage |
 |---|---|---|
@@ -141,7 +143,7 @@ No new permission, library, network service, model, database migration or retent
 
 ### Adaptive review, directed saving and receipt language
 
-For the pass after 74d6000b keep 1.10.0 (27) open for owner review. Use an isolated install, an injected synthetic page and denied camera access. Keep captures, installation details, comparisons and release artifacts private.
+This pass followed 74d6000b. Use an isolated install, an injected synthetic page and denied camera access. Keep captures, installation details, comparisons and release artifacts private.
 
 | Setup and action | Observable result | Regression coverage |
 |---|---|---|

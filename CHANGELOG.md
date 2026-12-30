@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [1.10.0] - Release candidate
+## [1.10.0] - 2026-12-30
+
+- Save an unmodified new single-page camera scan straight from review after confirming its name. Keep editing, adding pages, exporting and sharing separate.
+- Make more room for the page in review, crop and editing. Adjust any of four corners or four sides with touch, keyboard or screen reader actions.
+- Improve reading order for supported rows of prices and retry some sparse text pages when memory allows.
+- Store repeated images once and reversibly compress eligible JPEG streams in ordinary and searchable PDFs.
+- Localize receipt suggestions, validation, source evidence and workbook review in Romanian. Keep recognized values unchanged.
 
 - Improve protection against losing a newly saved library document after an abrupt shutdown.
 - Swipe between scanned pages at normal zoom and confirm the page number before removing it from the toolbar.
