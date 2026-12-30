@@ -90,3 +90,18 @@ The export writer keeps the full-resolution histogram, perspective correction an
 | Physical acceptance | Fix a camera above a printed synthetic page. Compare original and corrected borders, ink, faint colour and fine detail in even light and under side shadow. | Record live shutter and review times separately from replay. Require human assessment before making real-world quality claims. |
 
 The S25 Ultra matched replay measured 632 ms median and 642 ms p95 for Cleanup. The combined build measured 624 / 643 ms for Cleanup and 677 / 707 ms for Auto Enhance in separate 20-output runs. The 11.31 MP fixture took longer than one second in both filters. These are isolated development-build results on synthetic content. Printed-page acceptance and physical camera timings remain open.
+
+### Automated hardening after fd5f1533
+
+Use [the quality harness](../../tools/quality/AUDIT.md) with synthetic data and separate output directories. Retain the immutable historical comparator and the pre-fix failure. Never use personal receipts. A passing measurement threshold cannot override evidence of a regression.
+
+| Area | Setup and action | Acceptance |
+|---|---|---|
+| Receipt evidence | Run ReceiptReplayTest and ReceiptStressTest, then import the two synthetic receipt designs in ReceiptActivityTest with receiptStudy=yes. Compare original and positioned OCR and open the evidence. | Recognize the payable amount despite accented tax labels and intact spaced separators. Preserve the printed text and conflicting amounts. Withhold a split decimal containing currency, even after a dotted leader. Verify manual correction. |
+| Page protection | Run ImportCropGeometryTest and SceneAudit with both recorded seeds. Compare proposals to independent ink masks and the chart and display replays. | Withhold a single half of a spread and a fit that cuts a bent edge. Accept a straight side touched by a brief reflection. Preserve manual adjustment and original bytes. Report abstentions and false positives separately. |
+| Camera | On isolated test installs only, run the five-shot CameraStageTest and the single, batch and local share ScanTimingTest cases with syntheticCamera=yes. Pregrant CAMERA to the disposable phase2Test package on API 26 and 27. | Keep driver dispatch distinct from capture invocation, capture start, delivery and usable review. Compare matched targets and monitor tails. Stop live capture when the synthetic scene is lost. |
+| Recovery | Interrupt RecoveryProcessJourneyTest after its synthetic checkpoint, then reopen, rotate, cancel and explicitly append. | The original digest and rotation survive. No implicit append. Verify edits, OCR, annotations, save and independent PDF rendering separately. |
+
+The two 1,080-scene runs had zero protected-ink cuts after correction. The first seed still produced proposals on 75 of 270 controls, principally blank rectangular objects and nested edges. The 960 held-out generated receipts yielded 525 correct payable values, 255 missing and 180 correctly withheld, with no incorrect payable suggestions. These measurements do not establish accuracy on unseen customer documents. The older Android Romanian OCR threshold remains unmet. Keep edits and crop review available.
+
+A live display benchmark measures a photographed screen only. Keep digital imports, archived photographs and live results separate. The owner selected the display protocol in place of a print requirement. Compare both app orders and retain unsuccessful attempts. Keep private camera diagnostics, optical images, raw numbers and commercial previews outside distribution builds and version control.
