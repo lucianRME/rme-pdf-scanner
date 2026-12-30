@@ -39,7 +39,7 @@ class ScanTimingTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("syntheticCamera") == "yes")
         val pkg = inst.targetContext.packageName
         check(pkg.endsWith(".phase2test"))
-        inst.uiAutomation.grantRuntimePermission(pkg, Manifest.permission.CAMERA)
+        requireSyntheticCameraPermission(inst)
         val start = now()
         ui.runOnIdle { ui.activity.openContinuousCapture(singlePage = !batch) }
         ui.waitUntil(20000) {
@@ -178,5 +178,17 @@ class ScanTimingTest {
             check(it.readBytes().let { bytes -> bytes.take(5) == "%PDF-".toByteArray().toList() &&
                 bytes.takeLast(1024).toByteArray().decodeToString().contains("%%EOF") })
         }
+    }
+}
+
+/** API 26 and 27 require the host to grant CAMERA on the disposable test install. */
+internal fun requireSyntheticCameraPermission(inst: Instrumentation) {
+    val app = inst.targetContext
+    check(app.packageName.endsWith(".phase2test"))
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+        inst.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
+    }
+    check(app.checkSelfPermission(Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        "Grant CAMERA on the isolated phase2Test package before running the synthetic camera tests"
     }
 }

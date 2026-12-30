@@ -1,6 +1,5 @@
 package org.synapseworks.pageharbor.quality
 
-import android.Manifest
 import android.hardware.camera2.*
 import android.os.Bundle
 import android.os.SystemClock
@@ -30,7 +29,7 @@ class CameraStageTest {
         val inst = InstrumentationRegistry.getInstrumentation()
         val app = inst.targetContext
         check(app.packageName.endsWith(".phase2test"))
-        inst.uiAutomation.grantRuntimePermission(app.packageName,Manifest.permission.CAMERA)
+        requireSyntheticCameraPermission(inst)
         fun now() = SystemClock.elapsedRealtime()
         val init = now()
         val provider = ProcessCameraProvider.getInstance(app).get(25,TimeUnit.SECONDS)
