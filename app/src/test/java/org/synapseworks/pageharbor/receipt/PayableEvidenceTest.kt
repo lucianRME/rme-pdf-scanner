@@ -100,4 +100,25 @@ class PayableEvidenceTest {
             assertNull(row, total("VAT 3.19\n$row\nCash 20.00"))
         }
     }
+
+    @Test fun fusedRowsWithCurrencyOrBrokenLabelsStillFlagConflictingTotals() {
+        val variants = listOf(
+            "TOTAL14.90 EUR", "T0TAL14.90", "T O T A L14.90", "TOTAL14,90€",
+            "TOTALEUR14.90", "TOTALRON14,90", "TOTAL14.90 EUR.", "TOTAL14, 90",
+            "TOTAL14.90\u00a0EUR", "TOTAL1,234.50", "TOTAL14.90€",
+        )
+        for (alternate in variants) {
+            assertNull(alternate, total("VAT 1.15\nTOTAL6.15\nCash 20.00\n$alternate"))
+            assertNull(alternate, total("GROCER\nAMOUNT DUE 12.30\n$alternate"))
+            assertNull(alternate, total("$alternate\nTOTAL 12.30"))
+            assertNull(alternate, total("VAT 1.15\n$alternate\nCash 20.00"))
+        }
+    }
+
+    @Test fun matchingFusedRowsAndUnrelatedDescriptionsPreserveAnExplicitTotal() {
+        assertEquals("12.30", total("TOTAL 12.30\nTOTAL12,30 EUR"))
+        assertEquals("12.30", total("SUBTOTAL14.90\nTotal 12.30"))
+        assertEquals("12.30", total("TOTAL VAT 2.60\nTotal 12.30"))
+        assertEquals("12.30", total("TOTAL14 cleanser\nTotal 12.30"))
+    }
 }

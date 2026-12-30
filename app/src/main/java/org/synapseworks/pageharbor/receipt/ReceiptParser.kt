@@ -33,9 +33,6 @@ internal object ReceiptParser {
         ReceiptField.TENDER to """card(?:\s+bancar)?|(?:credit|debit)\s+card|visa\s+debit|contactless""",
         ReceiptField.TOTAL to """grand\s+$TOTAL_TOKEN|balance\s+due|gesamt|totale|$TOTAL_TOKEN(?:\s+(?:due|ttc|inc\.?\s+vat|cu\s+tva|de\s+plat[ăa]))?|amount\s+(?:due|payable)|(?:sum[ăa]\s+)?de\s+plat[ăa]""",
     ).map { (field, label) -> field to Regex("^(?:$label)\\b\\s*:?\\s*", RegexOption.IGNORE_CASE) }
-    // A word boundary can disappear inside one OCR element. Never split arbitrary
-    // words or repair digits. Only a complete decimal in a payment summary qualifies.
-    private val fusedTotal = Regex("""TOTAL((?:0|[1-9][0-9]{0,8})[.,][0-9]{2})""", RegexOption.IGNORE_CASE)
     private val cashLabel = Regex("""^(?:cash|numerar)\b""", RegexOption.IGNORE_CASE)
     private val merchantLabel = Regex("^(merchant|store|comerciant|magazin)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
     // Fold accents on known label tokens only. Never transliterate the evidence or monetary digits.
@@ -56,6 +53,15 @@ internal object ReceiptParser {
         else -> raw
     }
     private val currencyPattern = Regex("(?<![\\p{L}])(?:EUR|USD|GBP|CAD|AUD|RON|LEI|CHF|US\\$|CA\\$|AU\\$)(?![\\p{L}])|[€£$]", RegexOption.IGNORE_CASE)
+    // Only the strict form can supply a suggestion, subject to surrounding payment evidence.
+    private val fusedTotal = Regex("""TOTAL(?:0|[1-9][0-9]{0,8})[.,][0-9]{2}""", RegexOption.IGNORE_CASE)
+    // OCR may attach a currency or split a label. Use such rows only to detect conflicts.
+    // Parse the tail separately so a currency code directly after TOTAL retains its left boundary.
+    private val fusedTotalEvidence = Regex("""$TOTAL_TOKEN(?=[A-Z0-9])(.+)""", RegexOption.IGNORE_CASE)
+    private val fusedMoney = Regex(
+        """(?:(?:${currencyPattern.pattern})[\s\p{Zs}]*)?([0-9][0-9.,]*[.,][\s\p{Zs}]*[0-9]{2})(?:[\s\p{Zs}]*(?:${currencyPattern.pattern}))?[.,:;!*]?""",
+        RegexOption.IGNORE_CASE,
+    )
     private val leader = Regex("^\\.{2,}\\s*")
     private val taxRate = Regex("^@?\\s*[0-9]{1,2}(?:[.,][0-9]{1,2})?\\s*%\\s*:?\\s*")
     private val cardLabel = Regex("card|visa|contactless", RegexOption.IGNORE_CASE)
@@ -153,12 +159,14 @@ internal object ReceiptParser {
             for(i in currencyCandidates.indices) if(currencyCandidates[i].raw=="$") currencyCandidates[i]=currencyCandidates[i].copy(normalized=definite.single())
         }
         val fused = rows.mapIndexedNotNull { index, row ->
-            fusedTotal.matchEntire(row.text.trim())?.let { index to it.groupValues[1] }
+            val tail = fusedTotalEvidence.matchEntire(row.text.trim())?.groupValues?.get(1) ?: return@mapIndexedNotNull null
+            fusedMoney.matchEntire(tail)?.let { index to it.groupValues[1] }
         }
         // Never let an earlier or later fused row hide a conflicting payable.
         val explicit = candidates.getValue(ReceiptField.TOTAL).isNotEmpty()
         for ((index, value) in fused) {
             if (explicit || (fused.size == 1 && overflow.isEmpty() &&
+                    fusedTotal.matches(rows[index].text.trim()) &&
                     supportsFusedTotal(rows, index, value, candidates, rules))) {
                 add(ReceiptField.TOTAL, value, rows[index])
             }
