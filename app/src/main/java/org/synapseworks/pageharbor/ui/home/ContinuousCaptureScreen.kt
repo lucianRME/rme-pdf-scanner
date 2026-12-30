@@ -204,8 +204,17 @@ internal fun ContinuousCaptureScreen(model:ContinuousCaptureViewModel,onCancel:(
                             onClick = model::finish, enabled = (s.pages.isNotEmpty() || s.busy) && !s.finishing,
                             modifier = Modifier.testTag("capture-finish"),
                         ) { Text(stringResource(if (s.replacing == null) R.string.continuous_finish else R.string.continuous_back_to_review)) }
-                        RmeTextButton(onClick = onCancel, modifier = Modifier.testTag("capture-cancel")) {
-                            Text(stringResource(R.string.manual_cancel))
+                        if (s.singlePage && s.replacing != null) {
+                            // Match system Back. The original is still available until a replacement succeeds.
+                            RmeTextButton(
+                                onClick = model::finish,
+                                enabled = !s.busy,
+                                modifier = Modifier.testTag("capture-finish"),
+                            ) { Text(stringResource(R.string.continuous_back_to_review)) }
+                        } else {
+                            RmeTextButton(onClick = onCancel, modifier = Modifier.testTag("capture-cancel")) {
+                                Text(stringResource(R.string.manual_cancel))
+                            }
                         }
                     }
                 },

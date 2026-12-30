@@ -108,6 +108,44 @@ class ContinuousCaptureActivityTest {
         compose.waitUntil(30_000){owner().documentPages.size==1}
     }
 
+    @Test fun documentRetakeCanReturnToReviewWithoutDiscardingThePhoto() {
+        val original = owner().documentSession
+        openDocumentFromPreview()
+        capture(1)
+        val first = model().state!!.pages.single()
+        click("capture-replace")
+        assertSame(first, model().state!!.replacing)
+        compose.onNodeWithTag("capture-cancel").assertDoesNotExist()
+        compose.onNodeWithTag("capture-finish").assertTextEquals(app.getString(R.string.continuous_back_to_review))
+        click("capture-finish")
+        compose.onNodeWithTag("capture-use").assertIsEnabled()
+        assertSame(first, model().state!!.pages.single())
+        assertTrue(first.file.exists())
+        assertSame(original, owner().documentSession)
+        click("capture-cancel")
+        compose.waitUntil(30_000) { !first.file.exists() }
+        assertSame(original, owner().documentSession)
+    }
+
+    @Test fun bookRetakeWaitsForFailedReplacementBeforeReturningToReview() {
+        openDocumentFromPreview()
+        click("capture-mode-book")
+        capture(1)
+        val first = model().state!!.pages.single()
+        var complete: ((Boolean) -> Unit)? = null
+        compose.runOnIdle { compose.activity.continuousBackendForTest = { _, done -> complete = done } }
+        click("capture-replace")
+        click("capture-shutter")
+        compose.waitUntil(30_000) { complete != null }
+        compose.onNodeWithTag("capture-finish").assertIsNotEnabled()
+        compose.runOnIdle { checkNotNull(complete)(false) }
+        compose.waitUntil(30_000) { model().state?.busy == false }
+        click("capture-finish")
+        compose.onNodeWithTag("capture-use").assertIsEnabled()
+        assertSame(first, model().state!!.pages.single())
+        assertTrue(first.file.exists())
+    }
+
     @Test fun manualDocumentCapturesOnePageRetakesAndOpensReviewedCrop() {
         val original = owner().documentSession
         openDocumentFromPreview()
