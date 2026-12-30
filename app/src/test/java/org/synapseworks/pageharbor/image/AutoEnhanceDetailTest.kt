@@ -79,4 +79,23 @@ class AutoEnhanceDetailTest {
         assertEquals(1, ramp.count { it == 255 })
         assertTrue(ramp.distinct().size >= 60)
     }
+
+    @Test fun sparseInkOnDimPaperDoesNotTurnPaperNoiseIntoBlackSpeckles() {
+        val width = 512
+        val source = IntArray(width * 120) { i ->
+            val y = i / width
+            grey(when (y) {
+                47, 48, 49 -> 24
+                65 -> 169
+                else -> 180 + (i % 7)
+            })
+        }
+        val result = DocumentImageFilterEngine.apply(ArgbImage(width, 120, source), DocumentFilter.AUTO_ENHANCE)
+        fun grayAt(x: Int, y: Int) = result.pixels[y * width + x] and 255
+        val paper = (0..6).map { grayAt(it, 38) }
+        assertTrue(paper.min() >= 200)
+        assertTrue(paper.max() - paper.min() <= 20)
+        assertTrue(grayAt(0, 65) - grayAt(0, 48) > 140)
+        assertTrue(paper.min() - grayAt(0, 65) >= 12)
+    }
 }

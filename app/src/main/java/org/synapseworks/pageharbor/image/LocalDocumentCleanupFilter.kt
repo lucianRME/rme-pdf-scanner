@@ -25,6 +25,7 @@ internal object LocalDocumentCleanupFilter {
     private const val WhitePercentile = 0.90
     private const val PaperWhite = 245f
     private const val MaximumGain = 1.6f
+    private const val ShadeFloor = 120
     private const val ContrastBlackPoint = 12f
     private const val InkKnee = 32f
     private const val SharpeningAmount = 0.45f
@@ -94,6 +95,7 @@ internal object LocalDocumentCleanupFilter {
         }
         var paperSamples = 0
         var hasDarkRegion = false
+        val shadedGain = FloatArray(counts.size)
         val estimates = FloatArray(counts.size) { cell ->
             ensureActive()
             if (counts[cell] == 0) {
@@ -118,9 +120,18 @@ internal object LocalDocumentCleanupFilter {
                 }
                 // A light, fairly uniform region is evidence of paper. Use the existing
                 // tile histogram so we need no new bitmap reads or per-pixel mask.
-                if (paper >= PaperWhite / MaximumGain) {
+                if (paper > ShadeFloor) {
+                    var close = 0
                     for (level in paper - 12..min(255, paper + 12)) {
-                        paperSamples += histograms[cell * 256 + level]
+                        close += histograms[cell * 256 + level]
+                    }
+                    if (paper >= PaperWhite / MaximumGain) {
+                        paperSamples += close
+                    } else if (close > counts[cell] / 2) {
+                        // Only lift fairly uniform shade. Taper back to the normal
+                        // limit toward dark ink and take half the extra gain at most.
+                        val lift = min(1.8f, MaximumGain + (paper - ShadeFloor) / 80f)
+                        shadedGain[cell] = (MaximumGain + min(lift, PaperWhite / paper)) / 2f
                     }
                 }
                 (PaperWhite / max(1, paper)).coerceIn(1f, MaximumGain)
@@ -135,6 +146,8 @@ internal object LocalDocumentCleanupFilter {
         val gains = estimates.copyOf()
         for (cell in estimates.indices) {
             if (estimates[cell] != MaximumGain) continue
+            // The enclosed-print check below still takes precedence.
+            if (preserveTones && shadedGain[cell] > 0f) gains[cell] = shadedGain[cell]
             fun across(step: Int, position: Int, size: Int): Float? {
                 fun paper(offset: Int): Boolean {
                     val index = cell + offset * step
@@ -256,8 +269,9 @@ internal object LocalDocumentCleanupFilter {
                 val green = pixel ushr 8 and 255
                 val blue = pixel and 255
                 val headroom = if (preserveTones) 255f * gain - PaperWhite else 0f
-                val r = normalize(red, gain, headroom)
-                if (red == green && green == blue) {
+                val neutral = red == green && green == blue
+                val r = normalize(red, gain, headroom, neutral)
+                if (neutral) {
                     row[x] = pixel and -0x1000000 or (r * 0x010101)
                     luma[x] = r.toByte()
                 } else {
@@ -296,13 +310,22 @@ internal object LocalDocumentCleanupFilter {
                     // Do not create a bright rim or a dark trough at a step edge.
                     val low = min(center, min(min(up, down), min(left, right)))
                     val high = max(center, max(max(up, down), max(left, right)))
-                    val delta = ((center - localMean) * SharpeningAmount).roundToInt()
+                    val step = ((center - localMean) * SharpeningAmount).roundToInt()
                         .coerceIn(max(-MaximumSharpeningDelta, low - center),
                             min(MaximumSharpeningDelta, high - center))
-                    output[x] = pixel and -0x1000000 or
-                        (((pixel ushr 16 and 255) + delta).coerceIn(0, 255) shl 16) or
-                        (((pixel ushr 8 and 255) + delta).coerceIn(0, 255) shl 8) or
-                        ((pixel and 255) + delta).coerceIn(0, 255)
+                    output[x] = when {
+                        step == 0 -> pixel
+                        preserveTones -> {
+                            // A luma-safe step can still saturate one channel of a coloured mark.
+                            val delta = limitToneShift(step, pixel ushr 16 and 255, pixel ushr 8 and 255, pixel and 255)
+                            // The shared limit precludes a carry or borrow between channels.
+                            pixel + delta * 0x010101
+                        }
+                        else -> pixel and -0x1000000 or
+                            (((pixel ushr 16 and 255) + step).coerceIn(0, 255) shl 16) or
+                            (((pixel ushr 8 and 255) + step).coerceIn(0, 255) shl 8) or
+                            ((pixel and 255) + step).coerceIn(0, 255)
+                    }
                 }
             }
             writeRow(y, output)
@@ -325,7 +348,7 @@ internal object LocalDocumentCleanupFilter {
         }
     }
 
-    private fun normalize(channel: Int, gain: Float, headroom: Float): Int {
+    private fun normalize(channel: Int, gain: Float, headroom: Float, neutral: Boolean = false): Int {
         val lit = channel * gain
         val middle = contrast(lit)
         if (headroom == 0f) return middle.roundToInt().coerceIn(0, 255)
@@ -333,7 +356,10 @@ internal object LocalDocumentCleanupFilter {
         // Clamping to those lines preserves detail and avoids clipping in corrected shadows.
         val ink = min(InkKnee, lit) * inkSlope
         val highlight = 255f - (255 - channel) / headroom * gain * whiteHeadroom
-        return max(ink, min(middle, highlight)).roundToInt()
+        val value = max(ink, min(middle, highlight)).roundToInt()
+        // Prevent clipping one colour channel. For neutral paper keep the full
+        // range so rounding does not flatten very light strokes against white.
+        return if (!neutral && value == 255 && channel < 255) 254 else value
     }
 
     private fun contrast(lit: Float) = (lit - ContrastBlackPoint) * 255f / (255f - ContrastBlackPoint)

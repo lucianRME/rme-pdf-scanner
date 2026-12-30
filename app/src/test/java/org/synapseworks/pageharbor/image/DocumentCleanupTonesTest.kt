@@ -52,4 +52,57 @@ class DocumentCleanupTonesTest {
     }
 
     private fun gray(value: Int) = -0x1000000 or (value * 0x010101)
+
+    @Test fun brightAndDarkChannelStepsSurviveSharpeningOnShadedPaper() {
+        val width = 256
+        val image = ArgbImage(width, 256, IntArray(width * 256) { i ->
+            when (i / width) {
+                15 -> 0xfffefdfc.toInt()
+                77 -> 0xfffd84a1.toInt()
+                135 -> 0xff020447.toInt()
+                136 -> gray(0)
+                else -> gray(165)
+            }
+        })
+        val result = LocalDocumentCleanupFilter.apply(image)
+        image.pixels.indices.forEach { index ->
+            for (shift in listOf(0, 8, 16)) {
+                if ((image.pixels[index] ushr shift and 255) in 1..254) {
+                    assertTrue((result.pixels[index] ushr shift and 255) in 1..254)
+                }
+            }
+        }
+    }
+
+    @Test fun sunlitNeutralDetailKeepsTheWholeRoundedRange() {
+        val width = 512
+        val image = ArgbImage(width, 96, IntArray(width * 96) { i ->
+            gray(when (i / width) {
+                15, 17 -> 253
+                16 -> 244
+                else -> 191
+            })
+        })
+        val output = LocalDocumentCleanupFilter.apply(image)
+        val bright = output.pixels[15 * width + 64] and 255
+        val lightInk = output.pixels[16 * width + 64] and 255
+        assertTrue(bright - lightInk >= 2)
+    }
+
+    @Test fun broadShadingCanLiftWithoutTurningIsolatedPrintIntoPaper() {
+        val width = 512
+        val image = ArgbImage(width, 256, IntArray(width * 256) { i ->
+            val x = i % width
+            val y = i / width
+            gray(when {
+                x in 260..359 && y in 55..168 -> 136
+                x < 128 -> 136
+                else -> 228
+            })
+        })
+        val output = LocalDocumentCleanupFilter.apply(image)
+        val lifted = output.pixels[width * 96 + 32] and 255
+        assertTrue(lifted in 222..244)
+        assertTrue((output.pixels[width * 96 + 300] and 255) in 135..152)
+    }
 }

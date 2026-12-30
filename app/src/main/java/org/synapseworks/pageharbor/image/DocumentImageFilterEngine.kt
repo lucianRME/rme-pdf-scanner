@@ -14,6 +14,7 @@ object DocumentImageFilterEngine {
     private const val HighContrastFactor = 1.55f
     private const val AutoBlackPointPercentile = 0.04f
     private const val AutoWhitePointPercentile = 0.96f
+    private const val AutoTail = 24
 
     fun apply(source: ArgbImage, filter: DocumentFilter, adjustments: ManualImageAdjustments = ManualImageAdjustments(), ensureActive: () -> Unit = {}): ArgbImage {
         if (filter == DocumentFilter.ORIGINAL && adjustments.isNeutral) return source
@@ -88,7 +89,13 @@ object DocumentImageFilterEngine {
             DocumentFilter.AUTO_ENHANCE -> {
                 val blackPoint = percentile(histogram, totalPixelCount, AutoBlackPointPercentile)
                 val whitePoint = percentile(histogram, totalPixelCount, AutoWhitePointPercentile)
-                DocumentRowFilterPlan(filter, toneOffsets = autoToneOffsets(blackPoint, whitePoint))
+                // If sparse ink occupies less than 4%, both anchors can fall on
+                // shaded paper. Stretching just that narrow band exaggerates noise.
+                val ink = if (blackPoint in 128 until 255 - AutoTail && whitePoint - blackPoint in 1..AutoTail) {
+                    val shadow = percentile(histogram, totalPixelCount, 0.01f)
+                    if (shadow * 2 < blackPoint) (blackPoint + shadow) / 2 else blackPoint
+                } else blackPoint
+                DocumentRowFilterPlan(filter, toneOffsets = autoToneOffsets(ink, whitePoint))
             }
 
             DocumentFilter.BLACK_AND_WHITE -> DocumentRowFilterPlan(
@@ -128,11 +135,7 @@ object DocumentImageFilterEngine {
                 DocumentFilter.AUTO_ENHANCE -> {
                     // A shared shift preserves ink colour. Avoid driving any channel into saturation.
                     val shift = checkNotNull(offsets)[luminance(red, green, blue)]
-                    val delta = when {
-                        shift < 0 -> maxOf(shift, minOf(0, 1 - minOf(red, green, blue)))
-                        shift > 0 -> minOf(shift, maxOf(0, 254 - maxOf(red, green, blue)))
-                        else -> 0
-                    }
+                    val delta = limitToneShift(shift, red, green, blue)
                     argb(alpha, red + delta, green + delta, blue + delta)
                 }
 
@@ -203,7 +206,7 @@ object DocumentImageFilterEngine {
     // Keep detail outside the percentile anchors. Reserve up to 24 levels at each end
     // while leaving at least 207 levels for low-contrast text. Build once per image.
     private fun autoToneOffsets(low: Int, high: Int): IntArray {
-        val tail = 24
+        val tail = AutoTail
         if (high <= low || low >= 255 - tail || high <= tail) return IntArray(256)
         val floor = minOf(low, tail)
         val ceiling = maxOf(high, 255 - tail)
@@ -233,6 +236,12 @@ object DocumentImageFilterEngine {
     private fun blue(pixel: Int): Int = pixel and 0xff
     private fun argb(alpha: Int, red: Int, green: Int, blue: Int): Int =
         alpha shl 24 or (red shl 16) or (green shl 8) or blue
+}
+
+internal fun limitToneShift(shift: Int, red: Int, green: Int, blue: Int): Int = when {
+    shift < 0 -> maxOf(shift, minOf(0, 1 - minOf(red, green, blue)))
+    shift > 0 -> minOf(shift, maxOf(0, 254 - maxOf(red, green, blue)))
+    else -> 0
 }
 
 internal class DocumentRowFilterPlan(
