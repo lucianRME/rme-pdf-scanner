@@ -57,13 +57,21 @@ internal object ImportCropDetector {
         val light = ByteArray(pixels.size)
         for (y in 0 until height) {
             checkActive()
-            for (x in 0 until width) {
-                val index = y * width + x
+            val row = y * width
+            for (index in row until row + width) {
                 val pixel = pixels[index]
                 val gray = ((pixel shr 16 and 255) * 77 + (pixel shr 8 and 255) * 150 + (pixel and 255) * 29) shr 8
                 light[index] = gray.toByte()
-                if (x < 2 || x >= width - 2 || y < 2 || y >= height - 2) perimeter[gray]++
-                if (x in width / 3 until width * 2 / 3 && y in height / 3 until height * 2 / 3) center[gray]++
+            }
+            // Count each perimeter pixel once, including at the four corners.
+            if (y < 2 || y >= height - 2) {
+                for (i in row until row + width) perimeter[light[i].toInt() and 255]++
+            } else {
+                for (i in row until row + 2) perimeter[light[i].toInt() and 255]++
+                for (i in row + width - 2 until row + width) perimeter[light[i].toInt() and 255]++
+            }
+            if (y in height / 3 until height * 2 / 3) {
+                for (i in row + width / 3 until row + width * 2 / 3) center[light[i].toInt() and 255]++
             }
         }
         val background = percentile(perimeter, .75f)

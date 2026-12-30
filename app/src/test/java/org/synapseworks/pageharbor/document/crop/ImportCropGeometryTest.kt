@@ -171,6 +171,22 @@ class ImportCropGeometryTest {
         assertEquals(199f, crop.corners[1].x * (width-1), 1f)
     }
 
+    @Test fun oddDimensionsCountPerimeterCornersOnlyOnceAtTheContrastThreshold() {
+        val w = 121
+        val h = 151
+        val pixels = IntArray(w * h) { 0xff202020.toInt() }
+        val white = 0xffeeeeee.toInt()
+        for (y in 20..130) pixels.fill(white, y * w + 16, y * w + 105)
+        // The two-pixel perimeter contains 1,072 pixels. With 267 bright samples
+        // the 75th percentile is dark. One more raises it to the paper level.
+        pixels.fill(white, 0, 2 * w)
+        for (y in 2..13) pixels.fill(white, y * w, y * w + 2)
+        pixels[14 * w] = white
+        assertTrue(ImportCropDetector.detect(w, h, pixels) != null)
+        pixels[14 * w + 1] = white
+        assertNull(ImportCropDetector.detect(w, h, pixels))
+    }
+
     private fun scene(page: PageCrop, weakContrast: Boolean = false): IntArray =
         IntArray(width * height) { index ->
             val px = (index % width).toFloat() / (width - 1)
