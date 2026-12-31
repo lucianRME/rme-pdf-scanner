@@ -1,6 +1,6 @@
 # Recover a scan, restore a deleted document, or move to a new phone
 
-These are three different jobs in RME PDF Scanner 1.9.2. The steps below use the English Android labels.
+Use draft recovery for an interrupted scan, the Recycle bin for a deleted document and a portable backup to move your library. The steps below use the English Android labels.
 
 ## An unsaved scan was interrupted: resume the draft
 
