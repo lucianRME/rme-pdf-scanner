@@ -4,7 +4,7 @@
 
 **[Get it on Google Play](https://play.google.com/store/apps/details?id=org.synapseworks.pageharbor&referrer=utm_source%3Dgithub%26utm_medium%3Dreadme%26utm_campaign%3Drme_1100)** · **[Download the signed APK](https://github.com/lucianRME/rme-pdf-scanner/releases/latest)** · [What’s new in 1.10.0](docs/releases/v1.10.0.md) · [Privacy](#privacy) · [Build from source](#open-source-and-development)
 
-**1.10.0 (27)** is available on [GitHub](https://github.com/lucianRME/rme-pdf-scanner/releases/tag/v1.10.0). The Google Play update has been submitted for review. Keep using your current distribution for updates.
+**1.10.0 (27)** is available on [GitHub](https://github.com/lucianRME/rme-pdf-scanner/releases/tag/v1.10.0). You can also get 1.10.0 on [Google Play](https://play.google.com/store/apps/details?id=org.synapseworks.pageharbor&referrer=utm_source%3Dgithub%26utm_campaign%3Drme_1100). Keep using your current distribution for updates.
 
 ## What’s new in 1.10.0
 
